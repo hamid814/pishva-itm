@@ -1,0 +1,37 @@
+import express from 'express';
+import connectDB from './config/db.js';
+import dotenv from 'dotenv';
+import cors from 'cors';
+import morgan from 'morgan';
+import 'colors';
+
+import apiRoutes from './src/routes/index.js';
+import { notFound, errorHandler } from './src/middlewares/errorHandler.js';
+
+dotenv.config({ path: './config/config.env' });
+
+const app = express();
+
+// Database connection
+connectDB();
+
+// Middlewares
+app.use(cors());
+// app.use(express.json());
+
+// log reqs
+app.use(morgan('dev'));
+
+// API Routes
+app.use('/api', apiRoutes);
+
+// Error handling
+app.use(notFound);
+app.use(errorHandler);
+
+// Server
+const PORT = process.env.PORT || 5000;
+
+app.listen(PORT, () => {
+  console.log(`Server running on port ${PORT}`.bgMagenta);
+});

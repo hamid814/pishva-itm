@@ -6,35 +6,38 @@ const UserSchema = new mongoose.Schema({
   name: {
     type: String,
     required: [true, 'please enter a name'],
-    unique: true,
+    trim: true,
   },
   otherNames: {
     type: String,
+    trim: true,
   },
   phoneNumber: {
     type: String,
-    // required: true,
-    // unique: [true, 'phone already exists'],
-    match: [
-      /(^(0?9)|(\+?989))((14)|(13)|(12)|(19)|(18)|(17)|(15)|(16)|(11)|(10)|(90)|(91)|(92)|(93)|(94)|(95)|(96)|(32)|(30)|(33)|(35)|(36)|(37)|(38)|(39)|(00)|(01)|(02)|(03)|(04)|(05)|(41)|(20)|(21)|(22)|(23)|(31)|(34)|(9910)|(9911)|(9913)|(9914)|(9999)|(999)|(990)|(9810)|(9811)|(9812)|(9813)|(9814)|(9815)|(9816)|(9817)|(998))\d{7}/g,
-      'Please add a valid phone number',
-    ],
+    required: [true, 'Please enter a phone number'],
+    unique: true,
+    set: normalizePhoneNumber,
+    validate: {
+      validator: (value) => /^09\d{9}$/.test(value),
+      message: 'Please enter a valid Iranian mobile number',
+    },
   },
   naturalOrLegal: {
     type: String,
-    enum: {
-      values: ['natural', 'legal'],
-      message: 'a user is natural or leagl',
-    },
-    // required: true,
+    enum: ['natural', 'legal'],
+    required: true,
   },
   nationalId: {
     type: String,
     required: true,
   },
+  isFirstLogin: {
+    type: Boolean,
+    default: true,
+  },
   role: {
     type: String,
-    // required: true,
+    required: true,
     enum: [
       'contractor',
       'superuser',
@@ -47,18 +50,14 @@ const UserSchema = new mongoose.Schema({
   },
   contractNumber: {
     type: Number,
-    // required: this.role === 'contractor',
+    required: this.role === 'contractor',
   },
   hasOneContract: {
     type: Boolean,
-    // required: true,
+    default: true,
   },
   parentContractNumber: {
     type: Number, // itself number for parents
-    // required: function () {
-    //   console.log(this.hasOneContract);
-    //   return !this.hasOneContract;
-    // },
   },
   calculatedChargeDebt: {
     type: Number,
@@ -70,7 +69,7 @@ const UserSchema = new mongoose.Schema({
   },
   hasExitPermit: {
     type: Boolean,
-    // required: true,
+    default: true,
   },
   temporaryExitPermit: {
     type: String, // format from moment-jalaali package

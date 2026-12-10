@@ -2,11 +2,16 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Menu } from 'lucide-react';
 
-export default function Navbar() {
+export default function Navbar({ onMenuClick }) {
   return (
-    <header className="h-16 shrink-0 border-b bg-background flex items-center justify-between px-5">
+    <header className="h-16 shrink-0 border-b bg-background flex items-center justify-between px-4">
       <div className="flex items-center gap-3">
-        <Button variant="ghost" size="icon">
+        <Button
+          variant="ghost"
+          size="icon"
+          className="hidden md:inline-flex"
+          onClick={onMenuClick}
+        >
           <Menu size={20} />
         </Button>
 

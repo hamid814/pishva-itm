@@ -18,7 +18,7 @@ const menuItems = [
   { title: 'تنظیمات', href: '/settings', icon: Settings },
 ];
 
-export default function Sidebar() {
+export default function Sidebar({ collapsed }) {
   const [location] = useLocation();
 
   const isActive = (href) => {
@@ -28,19 +28,13 @@ export default function Sidebar() {
 
   return (
     <aside
-      className="
-      fixed bottom-0 right-0 left-0 z-40
-      border-t bg-background
-      md:static md:w-64 md:shrink-0
-      md:border-t-0 md:border-l md:p-4
-    "
+      className={`
+    fixed bottom-0 right-0 left-0 z-40 border-t bg-background p-2
+    md:static md:shrink-0 md:border-t-0 md:border-l
+    transition-all duration-300
+    ${collapsed ? 'md:w-20 md:p-2' : 'md:w-64 md:p-4'}
+  `}
     >
-      <div className="hidden md:block">
-        <h2 className="text-lg font-bold mb-1">منوی اصلی</h2>
-        <p className="text-xs text-muted-foreground mb-5">بخش‌های نرم‌افزار</p>
-        <Separator className="mb-4" />
-      </div>
-
       <nav
         className="
         flex items-center justify-around p-2
@@ -57,9 +51,9 @@ export default function Sidebar() {
               href={item.href}
               className={`
                 flex flex-col items-center justify-center gap-1
-                rounded-md px-2 py-2 text-xs
-                transition-colors
-                md:flex-row md:justify-start md:gap-3 md:px-3 md:py-2.5 md:text-sm
+                rounded-md px-2 py-2 text-xs transition-colors
+                md:flex-row md:gap-3 md:px-3 md:py-2.5 md:text-sm
+                md:justify-start
                 ${
                   active
                     ? 'bg-primary text-primary-foreground font-medium'
@@ -68,7 +62,9 @@ export default function Sidebar() {
               `}
             >
               <Icon size={20} />
-              <span>{item.title}</span>
+              <span className={collapsed ? 'md:hidden' : 'md:block'}>
+                {item.title}
+              </span>
             </Link>
           );
         })}

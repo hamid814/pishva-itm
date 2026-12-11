@@ -55,7 +55,7 @@ const Login = () => {
             <LogIn size={28} />
           </div>
 
-          <CardTitle className="text-2xl font-vazirmatn">
+          <CardTitle className="text-2xl">
             سامانه مدیریت شهرک صنعتی پیشوا
           </CardTitle>
 

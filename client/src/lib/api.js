@@ -27,6 +27,7 @@ const api = async (endpoint, options = {}) => {
   }
 
   if (!response.ok) {
+    // everywhere use response.ok or response.success
     const error = new Error(data?.message || 'خطا در ارتباط با سرور');
 
     error.status = response.status;

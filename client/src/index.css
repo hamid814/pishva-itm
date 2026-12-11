@@ -39,7 +39,8 @@
   --font-sans: 'Vazirmatn', sans-serif;
 }
 
-body {
+body,
+* {
   font-family: 'Vazirmatn', sans-serif;
 }
 

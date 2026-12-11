@@ -10,6 +10,7 @@ import Login from '@/components/pages/auth/Login.jsx';
 
 import Dashboard from './components/pages/Dashboard';
 import Users from './components/pages/Users';
+import CreateUser from './components/pages/users/CreateUser.jsx';
 
 function NotFound() {
   return (
@@ -34,6 +35,7 @@ export default function App() {
                 <Layout>
                   <Switch>
                     <Route path="/" component={Dashboard} />
+                    <Route path="/users/new" component={CreateUser} />
                     <Route path="/users" component={Users} />
 
                     <Route>

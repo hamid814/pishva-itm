@@ -9,7 +9,7 @@ const api = async (endpoint, options = {}) => {
   const response = await fetch(`${API_BASE_URL}${endpoint}`, {
     ...config,
     body: body && !isFormData ? JSON.stringify(body) : body,
-    credentials: 'include',
+    // credentials: 'include',
     headers: {
       ...(body && !isFormData ? { 'Content-Type': 'application/json' } : {}),
       ...headers,

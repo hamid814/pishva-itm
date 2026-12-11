@@ -3,6 +3,7 @@ import connectDB from './config/db.js';
 import dotenv from 'dotenv';
 import cors from 'cors';
 import morgan from 'morgan';
+import cookieParser from 'cookie-parser';
 import 'colors';
 
 import apiRoutes from './src/routes/index.js';
@@ -17,7 +18,8 @@ connectDB();
 
 // Middlewares
 app.use(cors());
-// app.use(express.json());
+app.use(express.json());
+app.use(cookieParser());
 
 // log reqs
 app.use(morgan('dev'));

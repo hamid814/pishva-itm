@@ -1,6 +1,24 @@
-const mongoose = require('mongoose');
-const bcrypt = require('bcryptjs');
-const jwt = require('jsonwebtoken');
+import mongoose from 'mongoose';
+import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
+
+const normalizePhoneNumber = (phoneNumber) => {
+  if (!phoneNumber) return phoneNumber;
+
+  let phone = String(phoneNumber).trim();
+
+  // حذف فاصله، خط تیره و کاراکترهای اضافی
+  phone = phone.replace(/\D/g, '');
+
+  // تبدیل پیش‌شماره بین‌المللی ایران
+  if (phone.startsWith('0098')) {
+    phone = '0' + phone.slice(4);
+  } else if (phone.startsWith('98')) {
+    phone = '0' + phone.slice(2);
+  }
+
+  return phone;
+};
 
 const UserSchema = new mongoose.Schema({
   name: {
@@ -50,7 +68,9 @@ const UserSchema = new mongoose.Schema({
   },
   contractNumber: {
     type: Number,
-    required: this.role === 'contractor',
+    required: function () {
+      return this.role === 'contractor';
+    },
   },
   hasOneContract: {
     type: Boolean,
@@ -76,9 +96,9 @@ const UserSchema = new mongoose.Schema({
   },
   area: {
     type: Number,
-    // required: function () {
-    //   return this.role === 'contractor';
-    // },
+    required: function () {
+      return this.role === 'contractor';
+    },
   },
   waterBranchSize: {
     type: Number,
@@ -96,18 +116,27 @@ const UserSchema = new mongoose.Schema({
 });
 
 // Encrypt password using bcrypt
+// my old code
+// UserSchema.pre('save', async function () {
+//   if (!this.isModified('password')) {
+//     next();
+//   }
+
+//   const salt = await bcrypt.genSalt(10);
+//   this.password = bcrypt.hash(this.password, salt);
+// });
 UserSchema.pre('save', async function () {
   if (!this.isModified('password')) {
-    next();
+    return;
   }
 
   const salt = await bcrypt.genSalt(10);
-  this.password = bcrypt.hash(this.password, salt);
+  this.password = await bcrypt.hash(this.password, salt);
 });
 
 // Sign JWT and return
 UserSchema.methods.getSignedJwtToken = function () {
-  return jwt.sign({ id: this._id }, process.env.JWT_SECRET, {
+  return jwt.sign({ id: this._id, role: this.role }, process.env.JWT_SECRET, {
     expiresIn: process.env.JWT_EXPIRE,
   });
 };
@@ -117,4 +146,4 @@ UserSchema.methods.matchPassword = async function (enteredPassword) {
   return await bcrypt.compare(enteredPassword, this.password);
 };
 
-module.exports = mongoose.model('User', UserSchema);
+export default mongoose.model('User', UserSchema);

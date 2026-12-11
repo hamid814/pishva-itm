@@ -9,7 +9,7 @@ const api = async (endpoint, options = {}) => {
   const response = await fetch(`${API_BASE_URL}${endpoint}`, {
     ...config,
     body: body && !isFormData ? JSON.stringify(body) : body,
-    // credentials: 'include',
+    credentials: 'include',
     headers: {
       ...(body && !isFormData ? { 'Content-Type': 'application/json' } : {}),
       ...headers,
@@ -26,7 +26,7 @@ const api = async (endpoint, options = {}) => {
     data = text;
   }
 
-  if (!response.success) {
+  if (!response.ok) {
     const error = new Error(data?.message || 'خطا در ارتباط با سرور');
 
     error.status = response.status;

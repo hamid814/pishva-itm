@@ -15,6 +15,7 @@ const authService = {
   me: () =>
     api('/auth/me', {
       method: 'GET',
+      cache: 'no-store',
     }),
 };
 

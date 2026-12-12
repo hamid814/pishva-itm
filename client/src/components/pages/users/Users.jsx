@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'wouter';
-import { UserPlus, Search, RefreshCw } from 'lucide-react';
+import { UserPlus, Search, RefreshCw, Pencil } from 'lucide-react';
 
 import { useStore } from '@/store/store';
 import { useShallow } from 'zustand/react/shallow';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+
+import EditUserSheet from '@/components/pages/users/EditUserSheet';
 
 const roleLabels = {
   contractor: 'پیمانکار',
@@ -19,13 +21,13 @@ const roleLabels = {
 };
 
 const columns = [
-  { key: 'contractNumber', label: 'شماره قرارداد', default: false },
+  { key: 'contractNumber', label: 'شماره قرارداد', default: true },
   { key: 'name', label: 'نام و نام خانوادگی', default: true },
   { key: 'otherNames', label: 'نام های دیگر', default: false },
   { key: 'area', label: 'مساحت', default: false },
-  { key: 'role', label: 'نقش', default: true },
+  { key: 'role', label: 'نقش', default: false },
   { key: 'naturalOrLegal', label: 'نوع شخصیت', default: false },
-  { key: 'phoneNumber', label: 'شماره موبایل', default: true },
+  { key: 'phoneNumber', label: 'شماره موبایل', default: false },
   { key: 'isActive', label: 'وضعیت فعالیت', default: true },
   { key: 'nationalId', label: 'کد ملی', default: false },
   { key: 'businessType', label: 'نوع فعالیت', default: false },
@@ -55,6 +57,7 @@ export default function Users() {
   const [role, setRole] = useState('');
   const [isActive, setIsActive] = useState('');
   const [page, setPage] = useState(1);
+  const [selectedUser, setSelectedUser] = useState(null);
 
   // Visible columns
   const [visibleColumns, setVisibleColumns] = useState(() => {
@@ -243,6 +246,7 @@ export default function Users() {
                     {column.label}
                   </th>
                 ))}
+                <th className="p-3 whitespace-nowrap">عملیات</th>
               </tr>
             </thead>
 
@@ -290,6 +294,16 @@ export default function Users() {
                         </td>
                       );
                     })}
+                    <td className="p-3">
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => setSelectedUser(user)}
+                        title="ویرایش کاربر"
+                      >
+                        <Pencil size={16} />
+                      </Button>
+                    </td>
                   </tr>
                 ))
               )}
@@ -327,6 +341,13 @@ export default function Users() {
           </Button>
         </div>
       </div>
+      <EditUserSheet
+        user={selectedUser}
+        open={!!selectedUser}
+        onOpenChange={(open) => {
+          if (!open) setSelectedUser(null);
+        }}
+      />
     </div>
   );
 }

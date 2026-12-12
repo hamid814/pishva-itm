@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from '@/components/ui/sheet';
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
@@ -64,15 +64,12 @@ export default function EditUserSheet({ user, open, onOpenChange, onSaved }) {
   ];
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent
-        side="right"
-        className="w-full sm:max-w-2xl overflow-y-auto"
-      >
-        <SheetHeader>
-          <SheetTitle>ویرایش اطلاعات کاربر</SheetTitle>
-          <SheetDescription>{user?.name || 'اطلاعات کاربر'}</SheetDescription>
-        </SheetHeader>
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>ویرایش اطلاعات کاربر</DialogTitle>
+          <DialogDescription>{user?.name || 'اطلاعات کاربر'}</DialogDescription>
+        </DialogHeader>
 
         <form className="space-y-6 mt-6">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -116,7 +113,7 @@ export default function EditUserSheet({ user, open, onOpenChange, onSaved }) {
             <Button type="submit">ذخیره تغییرات</Button>
           </div>
         </form>
-      </SheetContent>
-    </Sheet>
+      </DialogContent>
+    </Dialog>
   );
 }

@@ -1,6 +1,15 @@
 import { useState } from 'react';
 import { UserPlus, Save, RotateCcw } from 'lucide-react';
 
+import * as DatePickerModule from 'react-multi-date-picker';
+
+import persian from 'react-date-object/calendars/persian';
+import persian_fa from 'react-date-object/locales/persian_fa';
+const DatePicker = DatePickerModule.default.default;
+
+console.log('DatePicker default:', DatePicker.default);
+console.log('Default type:', typeof DatePicker.default);
+
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -15,13 +24,23 @@ import {
 const initialForm = {
   name: '',
   otherNames: '',
+  title: '',
   phoneNumber: '',
   naturalOrLegal: '',
   nationalId: '',
+  businessType: '',
+  contactInfoName: '',
+  contactInfoPosition: '',
+  address: '',
+  plateNumber: '',
+  isActive: 'true',
   role: '',
   password: '',
   contractNumber: '',
   area: '',
+  hasOneContract: 'true',
+  parentContractNumber: '',
+  contractStartDate: '',
 };
 
 const roles = [
@@ -55,6 +74,8 @@ export default function CreateUser() {
   };
 
   const isContractor = formData.role === 'contractor';
+  const isLegal = formData.naturalOrLegal === 'legal';
+  const hasOneContract = formData.hasOneContract === 'true';
 
   const fieldClass = 'flex flex-col gap-2';
 
@@ -116,6 +137,25 @@ export default function CreateUser() {
                 </div>
 
                 <div className={fieldClass}>
+                  <Label htmlFor="title">عنوان خطاب *</Label>
+                  <select
+                    id="title"
+                    name="title"
+                    value={formData.title}
+                    onChange={handleChange}
+                    className={selectClass}
+                    required
+                  >
+                    <option value="">انتخاب کنید</option>
+                    <option value="آقای">آقای</option>
+                    <option value="خانم">خانم</option>
+                    <option value="شرکت">شرکت</option>
+                    <option value="موسسه">موسسه</option>
+                    <option value="کارخانه">کارخانه</option>
+                  </select>
+                </div>
+
+                <div className={fieldClass}>
                   <Label htmlFor="phoneNumber">شماره موبایل *</Label>
                   <Input
                     id="phoneNumber"
@@ -159,6 +199,182 @@ export default function CreateUser() {
               </div>
             </div>
 
+            {/* Contractor Information */}
+            {isContractor && (
+              <>
+                <div className="border-t" />
+
+                <div className="space-y-4">
+                  <h3 className="font-semibold text-sm">اطلاعات واحد صنعتی</h3>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className={fieldClass}>
+                      <Label htmlFor="businessType">نوع فعالیت</Label>
+                      <Input
+                        id="businessType"
+                        name="businessType"
+                        value={formData.businessType}
+                        onChange={handleChange}
+                        placeholder="مثلاً تولید قطعات صنعتی"
+                      />
+                    </div>
+
+                    <div className={fieldClass}>
+                      <Label htmlFor="plateNumber">شماره پلاک</Label>
+                      <Input
+                        id="plateNumber"
+                        name="plateNumber"
+                        value={formData.plateNumber}
+                        onChange={handleChange}
+                      />
+                    </div>
+
+                    <div className={`${fieldClass} md:col-span-2`}>
+                      <Label htmlFor="address">آدرس</Label>
+                      <Input
+                        id="address"
+                        name="address"
+                        value={formData.address}
+                        onChange={handleChange}
+                      />
+                    </div>
+
+                    {isLegal && (
+                      <>
+                        <div className={fieldClass}>
+                          <Label htmlFor="contactInfoName">نام شخص رابط</Label>
+                          <Input
+                            id="contactInfoName"
+                            name="contactInfoName"
+                            value={formData.contactInfoName}
+                            onChange={handleChange}
+                          />
+                        </div>
+
+                        <div className={fieldClass}>
+                          <Label htmlFor="contactInfoPosition">
+                            سمت شخص رابط
+                          </Label>
+                          <Input
+                            id="contactInfoPosition"
+                            name="contactInfoPosition"
+                            value={formData.contactInfoPosition}
+                            onChange={handleChange}
+                            placeholder="مثلاً مدیرعامل"
+                          />
+                        </div>
+                      </>
+                    )}
+
+                    <div className={fieldClass}>
+                      <Label htmlFor="isActive">وضعیت فعالیت</Label>
+                      <select
+                        id="isActive"
+                        name="isActive"
+                        value={formData.isActive}
+                        onChange={handleChange}
+                        className={selectClass}
+                      >
+                        <option value="true">فعال</option>
+                        <option value="false">غیرفعال</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="border-t" />
+
+                {/* Contract Information */}
+                <div className="space-y-4">
+                  <h3 className="font-semibold text-sm">اطلاعات قرارداد</h3>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className={fieldClass}>
+                      <Label htmlFor="contractNumber">شماره قرارداد *</Label>
+                      <Input
+                        id="contractNumber"
+                        name="contractNumber"
+                        type="number"
+                        value={formData.contractNumber}
+                        onChange={handleChange}
+                        required
+                      />
+                    </div>
+
+                    <div className={fieldClass}>
+                      <Label htmlFor="area">مساحت (متر مربع) *</Label>
+                      <Input
+                        id="area"
+                        name="area"
+                        type="number"
+                        value={formData.area}
+                        onChange={handleChange}
+                        required
+                      />
+                    </div>
+
+                    <div className={fieldClass}>
+                      <Label htmlFor="hasOneContract">وضعیت قرارداد</Label>
+                      <select
+                        id="hasOneContract"
+                        name="hasOneContract"
+                        value={formData.hasOneContract}
+                        onChange={handleChange}
+                        className={selectClass}
+                      >
+                        <option value="true">تک قرارداد</option>
+                        <option value="false">دارای قراردادهای مرتبط</option>
+                      </select>
+                    </div>
+
+                    {!hasOneContract && (
+                      <div className={fieldClass}>
+                        <Label htmlFor="parentContractNumber">
+                          شماره قرارداد مادر
+                        </Label>
+                        <Input
+                          id="parentContractNumber"
+                          name="parentContractNumber"
+                          type="number"
+                          value={formData.parentContractNumber}
+                          onChange={handleChange}
+                        />
+                      </div>
+                    )}
+
+                    <div className={fieldClass}>
+                      <Label htmlFor="contractStartDate">
+                        تاریخ شروع قرارداد
+                      </Label>
+
+                      <DatePicker
+                        value={formData.contractStartDate}
+                        onChange={(date) => {
+                          setFormData((prev) => ({
+                            ...prev,
+                            contractStartDate: date
+                              ? date
+                                  .convert(persian, persian_fa)
+                                  .format('YYYY-MM-DD')
+                                  .replace(/[۰-۹]/g, (digit) =>
+                                    String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)),
+                                  )
+                              : '',
+                          }));
+                        }}
+                        calendar={persian}
+                        locale={persian_fa}
+                        format="YYYY-MM-DD"
+                        calendarPosition="bottom-right"
+                        inputClass="h-9 w-full rounded-lg border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        placeholder="انتخاب تاریخ شروع قرارداد"
+                      />
+                    </div>
+                  </div>
+                </div>
+              </>
+            )}
+            {console.log(formData.contractStartDate)}
             <div className="border-t" />
 
             {/* Account Information */}
@@ -202,47 +418,8 @@ export default function CreateUser() {
               </div>
             </div>
 
-            {/* Contractor Information */}
-            {isContractor && (
-              <>
-                <div className="border-t" />
-
-                <div className="space-y-4">
-                  <h3 className="font-semibold text-sm">اطلاعات قرارداد</h3>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div className={fieldClass}>
-                      <Label htmlFor="contractNumber">شماره قرارداد *</Label>
-                      <Input
-                        id="contractNumber"
-                        name="contractNumber"
-                        type="number"
-                        value={formData.contractNumber}
-                        onChange={handleChange}
-                        required
-                      />
-                    </div>
-
-                    <div className={fieldClass}>
-                      <Label htmlFor="area">مساحت (متر مربع) *</Label>
-                      <Input
-                        id="area"
-                        name="area"
-                        type="number"
-                        value={formData.area}
-                        onChange={handleChange}
-                        required
-                      />
-                    </div>
-                  </div>
-                </div>
-              </>
-            )}
-
-            <div className="border-t" />
-
             {/* Actions */}
-            <div className="flex items-center gap-2 justify-end">
+            <div className="flex items-center gap-2 justify-end mt-30">
               <Button type="button" variant="outline" onClick={handleReset}>
                 <RotateCcw size={16} />
                 پاک کردن فرم

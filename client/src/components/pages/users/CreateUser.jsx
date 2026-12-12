@@ -7,7 +7,8 @@ import persian from 'react-date-object/calendars/persian';
 import persian_fa from 'react-date-object/locales/persian_fa';
 const DatePicker = DatePickerModule.default.default;
 
-import api from '@/lib/api';
+import { useStore } from '@/store/store';
+import { useShallow } from 'zustand/react/shallow';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -52,9 +53,15 @@ const roles = [
 
 export default function CreateUser() {
   const [formData, setFormData] = useState(initialForm);
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
+
+  const { createUser, createUserLoading, createUserError } = useStore(
+    useShallow((state) => ({
+      createUser: state.createUser,
+      createUserLoading: state.createUserLoading,
+      createUserError: state.createUserError,
+    })),
+  );
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -72,8 +79,6 @@ export default function CreateUser() {
   const handleSubmit = async (e) => {
     e.preventDefault();
 
-    setIsLoading(true);
-    setError('');
     setSuccess('');
 
     const payload = {
@@ -95,17 +100,12 @@ export default function CreateUser() {
     };
 
     try {
-      const data = await api('/users', {
-        method: 'POST',
-        body: payload,
-      });
+      const data = await createUser(payload);
 
       setSuccess(data.message || 'کاربر با موفقیت ثبت شد.');
       setFormData(initialForm);
-    } catch (err) {
-      setError(err.message || 'خطا در ثبت کاربر');
-    } finally {
-      setIsLoading(false);
+    } catch {
+      // خطا توسط Zustand مدیریت می‌شود.
     }
   };
 
@@ -144,9 +144,9 @@ export default function CreateUser() {
 
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-6">
-            {error && (
+            {createUserError && (
               <div className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
-                {error}
+                {createUserError}
               </div>
             )}
 
@@ -470,9 +470,9 @@ export default function CreateUser() {
                 پاک کردن فرم
               </Button>
 
-              <Button type="submit" disabled={isLoading}>
+              <Button type="submit" disabled={createUserLoading}>
                 <Save className="ml-2 h-4 w-4" />
-                {isLoading ? 'در حال ثبت...' : 'ثبت کاربر'}
+                {createUserLoading ? 'در حال ثبت...' : 'ثبت کاربر'}
               </Button>
             </div>
           </form>

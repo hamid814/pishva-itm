@@ -132,10 +132,19 @@ export const createUser = async (req, res) => {
     });
   } catch (error) {
     if (error.code === 11000) {
-      return res.status(409).json({
-        ok: false,
-        message: 'این شماره موبایل قبلاً ثبت شده است.',
-      });
+      if (error.keyPattern?.contractNumber) {
+        return res.status(409).json({
+          ok: false,
+          message: 'این شماره قرارداد قبلاً ثبت شده است.',
+        });
+      }
+
+      if (error.keyPattern?.phoneNumber) {
+        return res.status(409).json({
+          ok: false,
+          message: 'این شماره موبایل قبلاً ثبت شده است.',
+        });
+      }
     }
 
     if (error.name === 'ValidationError') {
@@ -194,7 +203,7 @@ export const getUsers = async (req, res) => {
     const [users, total] = await Promise.all([
       User.find(query)
         .select('-password')
-        .sort({ createdAt: -1 })
+        .sort({ contractNumber: 1 })
         .skip((currentPage - 1) * pageSize)
         .limit(pageSize)
         .lean(),

@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { Link } from 'wouter';
 import { UserPlus, Search, RefreshCw } from 'lucide-react';
 
-import api from '@/lib/api';
+import { useStore } from '@/store/store';
+import { useShallow } from 'zustand/react/shallow';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -18,17 +19,17 @@ const roleLabels = {
 };
 
 const columns = [
+  { key: 'contractNumber', label: 'شماره قرارداد', default: false },
   { key: 'name', label: 'نام و نام خانوادگی', default: true },
   { key: 'otherNames', label: 'نام های دیگر', default: false },
-  { key: 'phoneNumber', label: 'شماره موبایل', default: true },
-  { key: 'title', label: 'عنوان', default: true },
+  { key: 'area', label: 'مساحت', default: false },
   { key: 'role', label: 'نقش', default: true },
+  { key: 'naturalOrLegal', label: 'نوع شخصیت', default: false },
+  { key: 'phoneNumber', label: 'شماره موبایل', default: true },
   { key: 'isActive', label: 'وضعیت فعالیت', default: true },
   { key: 'nationalId', label: 'کد ملی', default: false },
-  { key: 'naturalOrLegal', label: 'نوع شخصیت', default: false },
-  { key: 'contractNumber', label: 'شماره قرارداد', default: false },
-  { key: 'area', label: 'مساحت', default: false },
   { key: 'businessType', label: 'نوع فعالیت', default: false },
+  { key: 'title', label: 'عنوان', default: true },
   { key: 'address', label: 'آدرس', default: false },
   { key: 'plateNumber', label: 'پلاک', default: false },
 ];
@@ -38,21 +39,43 @@ const defaultVisibleColumns = columns
   .map((column) => column.key);
 
 export default function Users() {
-  const [users, setUsers] = useState([]);
+  // Zustand
+  const { users, pagination, usersLoading, usersError, fetchUsers } = useStore(
+    useShallow((state) => ({
+      users: state.users,
+      pagination: state.pagination,
+      usersLoading: state.usersLoading,
+      usersError: state.usersError,
+      fetchUsers: state.fetchUsers,
+    })),
+  );
+
+  // Local filters
   const [search, setSearch] = useState('');
   const [role, setRole] = useState('');
   const [isActive, setIsActive] = useState('');
   const [page, setPage] = useState(1);
 
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-  const [pagination, setPagination] = useState({
-    total: 0,
-    totalPages: 0,
-    limit: 10,
-  });
+  // Visible columns
+  const [visibleColumns, setVisibleColumns] = useState(() => {
+    try {
+      const saved = localStorage.getItem('users-visible-columns');
 
-  const [visibleColumns, setVisibleColumns] = useState(defaultVisibleColumns);
+      if (!saved) return defaultVisibleColumns;
+
+      const parsed = JSON.parse(saved);
+
+      if (!Array.isArray(parsed)) return defaultVisibleColumns;
+
+      const validColumns = parsed.filter((key) =>
+        columns.some((column) => column.key === key),
+      );
+
+      return validColumns.length ? validColumns : defaultVisibleColumns;
+    } catch {
+      return defaultVisibleColumns;
+    }
+  });
 
   const toggleColumn = (key) => {
     setVisibleColumns((prev) =>
@@ -60,39 +83,43 @@ export default function Users() {
     );
   };
 
-  const fetchUsers = async () => {
-    try {
-      setLoading(true);
-      setError('');
-
-      const params = new URLSearchParams({
-        page: String(page),
-        limit: '10',
-      });
-
-      if (search.trim()) params.set('search', search.trim());
-      if (role) params.set('role', role);
-      if (isActive) params.set('isActive', isActive);
-
-      const data = await api(`/users?${params.toString()}`);
-
-      setUsers(data.users);
-      setPagination(data.pagination);
-    } catch (err) {
-      setError(err.message || 'خطا در دریافت کاربران');
-    } finally {
-      setLoading(false);
-    }
-  };
-
+  // Fetch users
   useEffect(() => {
-    fetchUsers();
-  }, [page, search, role, isActive]);
+    fetchUsers({
+      page,
+      limit: 10,
+      search: search.trim(),
+      role,
+      isActive,
+    }).catch(() => {});
+  }, [page, search, role, isActive, fetchUsers]);
+
+  // Save visible columns
+  useEffect(() => {
+    localStorage.setItem(
+      'users-visible-columns',
+      JSON.stringify(visibleColumns),
+    );
+  }, [visibleColumns]);
 
   const handleFilterChange = (setter) => (value) => {
     setter(value);
     setPage(1);
   };
+
+  const handleRefresh = () => {
+    fetchUsers({
+      page,
+      limit: 10,
+      search: search.trim(),
+      role,
+      isActive,
+    }).catch(() => {});
+  };
+
+  const visibleColumnDefinitions = columns.filter((column) =>
+    visibleColumns.includes(column.key),
+  );
 
   return (
     <div className="space-y-6">
@@ -102,12 +129,13 @@ export default function Users() {
           <p className="text-muted-foreground">مدیریت کاربران نرم‌افزار</p>
         </div>
 
-        <Button asChild>
-          <Link href="/users/new">
-            <UserPlus className="ml-2 h-4 w-6" />
-            کاربر جدید
-          </Link>
-        </Button>
+        <Link
+          href="/users/new"
+          className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-xs transition-colors hover:bg-primary/90"
+        >
+          <UserPlus className="ml-2 h-4 w-4" />
+          کاربر جدید
+        </Link>
       </div>
 
       <div className="flex flex-col gap-3 md:flex-row">
@@ -187,17 +215,21 @@ export default function Users() {
           </div>
         </details>
 
-        <Button variant="outline" onClick={fetchUsers} disabled={loading}>
+        <Button
+          variant="outline"
+          onClick={handleRefresh}
+          disabled={usersLoading}
+        >
           <RefreshCw
-            className={`ml-2 h-4 w-4 ${loading ? 'animate-spin' : ''}`}
+            className={`ml-2 h-4 w-4 ${usersLoading ? 'animate-spin' : ''}`}
           />
           بروزرسانی
         </Button>
       </div>
 
-      {error && (
+      {usersError && (
         <div className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
-          {error}
+          {usersError}
         </div>
       )}
 
@@ -206,18 +238,16 @@ export default function Users() {
           <table className="w-full text-sm text-right">
             <thead className="bg-muted/50">
               <tr>
-                {columns
-                  .filter((column) => visibleColumns.includes(column.key))
-                  .map((column) => (
-                    <th key={column.key} className="p-3 whitespace-nowrap">
-                      {column.label}
-                    </th>
-                  ))}
+                {visibleColumnDefinitions.map((column) => (
+                  <th key={column.key} className="p-3 whitespace-nowrap">
+                    {column.label}
+                  </th>
+                ))}
               </tr>
             </thead>
 
             <tbody>
-              {loading ? (
+              {usersLoading ? (
                 <tr>
                   <td
                     colSpan={visibleColumns.length}
@@ -238,33 +268,28 @@ export default function Users() {
               ) : (
                 users.map((user) => (
                   <tr key={user._id} className="border-t hover:bg-muted/30">
-                    {columns
-                      .filter((column) => visibleColumns.includes(column.key))
-                      .map((column) => {
-                        let value = user[column.key];
+                    {visibleColumnDefinitions.map((column) => {
+                      let value = user[column.key];
 
-                        if (column.key === 'role') {
-                          value = roleLabels[user.role] || user.role;
-                        }
+                      if (column.key === 'role') {
+                        value = roleLabels[user.role] || user.role;
+                      }
 
-                        if (column.key === 'isActive') {
-                          value = user.isActive ? 'فعال' : 'غیرفعال';
-                        }
+                      if (column.key === 'isActive') {
+                        value = user.isActive ? 'فعال' : 'غیرفعال';
+                      }
 
-                        if (column.key === 'naturalOrLegal') {
-                          value =
-                            user.naturalOrLegal === 'legal' ? 'حقوقی' : 'حقیقی';
-                        }
+                      if (column.key === 'naturalOrLegal') {
+                        value =
+                          user.naturalOrLegal === 'legal' ? 'حقوقی' : 'حقیقی';
+                      }
 
-                        return (
-                          <td
-                            key={column.key}
-                            className="p-3 whitespace-nowrap"
-                          >
-                            {value ?? '-'}
-                          </td>
-                        );
-                      })}
+                      return (
+                        <td key={column.key} className="p-3 whitespace-nowrap">
+                          {value ?? '-'}
+                        </td>
+                      );
+                    })}
                   </tr>
                 ))
               )}
@@ -275,27 +300,27 @@ export default function Users() {
 
       <div className="flex items-center justify-between text-sm">
         <span className="text-muted-foreground">
-          تعداد کل کاربران: {pagination.total}
+          تعداد کل کاربران: {pagination?.total ?? 0}
         </span>
 
         <div className="flex items-center gap-2">
           <Button
             variant="outline"
             size="sm"
-            disabled={page <= 1 || loading}
+            disabled={page <= 1 || usersLoading}
             onClick={() => setPage((prev) => prev - 1)}
           >
             قبلی
           </Button>
 
           <span>
-            صفحه {page} از {pagination.totalPages}
+            صفحه {page} از {pagination?.totalPages ?? 0}
           </span>
 
           <Button
             variant="outline"
             size="sm"
-            disabled={page >= pagination.totalPages || loading}
+            disabled={page >= (pagination?.totalPages ?? 0) || usersLoading}
             onClick={() => setPage((prev) => prev + 1)}
           >
             بعدی

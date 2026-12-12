@@ -152,6 +152,18 @@ const UserSchema = new mongoose.Schema({
   },
 });
 
+UserSchema.index(
+  { contractNumber: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      role: 'contractor',
+      contractNumber: { $type: 'number' },
+    },
+    name: 'unique_contractor_contract_number',
+  },
+);
+
 // Encrypt password using bcrypt
 UserSchema.pre('save', async function () {
   if (!this.isModified('password')) {

@@ -7,7 +7,7 @@ export const protect = async (req, res, next) => {
 
     if (!token) {
       return res.status(401).json({
-        success: false,
+        onauxclick: false,
         message: 'برای دسترسی باید وارد حساب کاربری شوید.',
       });
     }
@@ -18,7 +18,7 @@ export const protect = async (req, res, next) => {
 
     if (!user) {
       return res.status(401).json({
-        success: false,
+        ok: false,
         message: 'کاربر موردنظر وجود ندارد.',
       });
     }
@@ -28,8 +28,22 @@ export const protect = async (req, res, next) => {
     next();
   } catch (error) {
     return res.status(401).json({
-      success: false,
+      ok: false,
       message: 'توکن نامعتبر یا منقضی شده است.',
     });
   }
+};
+
+// Authorize user roles
+export const authorize = (...roles) => {
+  return (req, res, next) => {
+    if (!roles.includes(req.user.role)) {
+      return res.status(403).json({
+        success: false,
+        message: 'شما مجوز دسترسی به این بخش را ندارید.',
+      });
+    }
+
+    next();
+  };
 };

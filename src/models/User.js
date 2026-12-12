@@ -60,7 +60,7 @@ const UserSchema = new mongoose.Schema({
       'contractor',
       'superuser',
       'boardmember',
-      'admin',
+      'admin', // todo: make it so that they cant create a user with admin or superuser role from api
       'security',
       'employee',
       'accountant',
@@ -68,6 +68,7 @@ const UserSchema = new mongoose.Schema({
   },
   contractNumber: {
     type: Number,
+    unique: true,
     required: function () {
       return this.role === 'contractor';
     },
@@ -108,6 +109,42 @@ const UserSchema = new mongoose.Schema({
     type: String, // format from moment-jalaali package
   },
   latestWaterCounterState: String, // todo: probably enum...
+  title: {
+    type: String,
+    trim: true,
+  },
+
+  businessType: {
+    type: String,
+    trim: true,
+  },
+
+  contactInfo: {
+    name: {
+      type: String,
+      trim: true,
+    },
+    position: {
+      type: String,
+      trim: true,
+    },
+  },
+
+  address: {
+    type: String,
+    trim: true,
+  },
+
+  plateNumber: {
+    type: String,
+    trim: true,
+  },
+
+  isActive: {
+    type: Boolean,
+    default: true,
+  },
+
   password: {
     type: String,
     required: [true, 'Please add a password'],
@@ -116,15 +153,6 @@ const UserSchema = new mongoose.Schema({
 });
 
 // Encrypt password using bcrypt
-// my old code
-// UserSchema.pre('save', async function () {
-//   if (!this.isModified('password')) {
-//     next();
-//   }
-
-//   const salt = await bcrypt.genSalt(10);
-//   this.password = bcrypt.hash(this.password, salt);
-// });
 UserSchema.pre('save', async function () {
   if (!this.isModified('password')) {
     return;

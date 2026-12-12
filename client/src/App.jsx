@@ -9,7 +9,7 @@ import PrivateRoute from '@/components/auth/PrivateRoute';
 import Login from '@/components/pages/auth/Login.jsx';
 
 import Dashboard from './components/pages/Dashboard';
-import Users from './components/pages/Users';
+import Users from './components/pages/users/Users';
 import CreateUser from './components/pages/users/CreateUser.jsx';
 import Finance from './components/pages/Finance';
 import Settings from './components/pages/Settings';

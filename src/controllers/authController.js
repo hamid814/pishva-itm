@@ -69,7 +69,7 @@ export const logout = (req, res) => {
 // Get Current User
 export const getMe = async (req, res) => {
   return res.status(200).json({
-    success: true,
+    ok: true,
     user: {
       id: req.user._id,
       name: req.user.name,

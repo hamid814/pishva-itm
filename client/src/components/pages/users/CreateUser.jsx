@@ -7,8 +7,7 @@ import persian from 'react-date-object/calendars/persian';
 import persian_fa from 'react-date-object/locales/persian_fa';
 const DatePicker = DatePickerModule.default.default;
 
-console.log('DatePicker default:', DatePicker.default);
-console.log('Default type:', typeof DatePicker.default);
+import api from '@/lib/api';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -53,6 +52,9 @@ const roles = [
 
 export default function CreateUser() {
   const [formData, setFormData] = useState(initialForm);
+  const [isLoading, setIsLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -67,10 +69,44 @@ export default function CreateUser() {
     setFormData(initialForm);
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
 
-    // اتصال به API را در مرحله بعد انجام می‌دهیم
+    setIsLoading(true);
+    setError('');
+    setSuccess('');
+
+    const payload = {
+      ...formData,
+
+      isActive: formData.isActive === 'true',
+      hasOneContract: formData.hasOneContract === 'true',
+
+      contractNumber: formData.contractNumber
+        ? Number(formData.contractNumber)
+        : undefined,
+
+      area: formData.area ? Number(formData.area) : undefined,
+
+      parentContractNumber:
+        formData.hasOneContract === 'false' && formData.parentContractNumber
+          ? Number(formData.parentContractNumber)
+          : undefined,
+    };
+
+    try {
+      const data = await api('/users', {
+        method: 'POST',
+        body: payload,
+      });
+
+      setSuccess(data.message || 'کاربر با موفقیت ثبت شد.');
+      setFormData(initialForm);
+    } catch (err) {
+      setError(err.message || 'خطا در ثبت کاربر');
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   const isContractor = formData.role === 'contractor';
@@ -108,6 +144,17 @@ export default function CreateUser() {
 
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-6">
+            {error && (
+              <div className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+                {error}
+              </div>
+            )}
+
+            {success && (
+              <div className="rounded-md border border-green-500/30 bg-green-500/10 p-3 text-sm text-green-700">
+                {success}
+              </div>
+            )}
             {/* Personal Information */}
             <div className="space-y-4">
               <h3 className="font-semibold text-sm">اطلاعات هویتی</h3>
@@ -150,8 +197,6 @@ export default function CreateUser() {
                     <option value="آقای">آقای</option>
                     <option value="خانم">خانم</option>
                     <option value="شرکت">شرکت</option>
-                    <option value="موسسه">موسسه</option>
-                    <option value="کارخانه">کارخانه</option>
                   </select>
                 </div>
 
@@ -374,7 +419,7 @@ export default function CreateUser() {
                 </div>
               </>
             )}
-            {console.log(formData.contractStartDate)}
+
             <div className="border-t" />
 
             {/* Account Information */}
@@ -425,9 +470,9 @@ export default function CreateUser() {
                 پاک کردن فرم
               </Button>
 
-              <Button type="submit">
-                <Save size={16} />
-                ثبت کاربر
+              <Button type="submit" disabled={isLoading}>
+                <Save className="ml-2 h-4 w-4" />
+                {isLoading ? 'در حال ثبت...' : 'ثبت کاربر'}
               </Button>
             </div>
           </form>

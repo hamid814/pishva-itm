@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Link, useLocation } from 'wouter';
 
 import {
@@ -23,6 +23,12 @@ export default function Sidebar({ collapsed }) {
 
   const usersActive = location.startsWith('/users');
 
+  useEffect(() => {
+    if (usersActive) {
+      setUsersOpen(true);
+    }
+  }, [usersActive]);
+
   const toggleUsers = () => {
     setUsersOpen((prev) => !prev);
   };
@@ -38,10 +44,22 @@ export default function Sidebar({ collapsed }) {
     { title: 'لیست کاربران', href: '/users', icon: UserRound },
   ];
 
+  const menuClass = (active) =>
+    `flex flex-col items-center justify-center gap-1
+    rounded-md px-2 py-2 text-xs transition-colors
+    md:flex-row md:gap-3 md:px-3 md:py-2.5 md:text-sm
+    md:justify-start
+    ${
+      active
+        ? 'bg-primary text-primary-foreground font-medium'
+        : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'
+    }`;
+
   return (
     <aside
       className={`
-        fixed bottom-0 right-0 left-0 z-40 border-t bg-background p-2
+        fixed bottom-0 right-0 left-0 z-40 border-t bg-sidebar
+        text-sidebar-foreground p-2
         md:static md:shrink-0 md:border-t-0 md:border-l
         transition-all duration-300
         ${collapsed ? 'md:w-20 md:p-2' : 'md:w-64 md:p-4'}
@@ -54,20 +72,7 @@ export default function Sidebar({ collapsed }) {
         "
       >
         {/* Dashboard */}
-        <Link
-          href="/"
-          className={`
-            flex flex-col items-center justify-center gap-1
-            rounded-md px-2 py-2 text-xs transition-colors
-            md:flex-row md:gap-3 md:px-3 md:py-2.5 md:text-sm
-            md:justify-start
-            ${
-              isActive('/')
-                ? 'bg-primary text-primary-foreground font-medium'
-                : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-            }
-          `}
-        >
+        <Link href="/" className={menuClass(isActive('/'))}>
           <PanelsTopLeft size={20} />
           <span className={collapsed ? 'md:hidden' : 'md:block'}>داشبورد</span>
         </Link>
@@ -77,17 +82,8 @@ export default function Sidebar({ collapsed }) {
           <button
             type="button"
             onClick={toggleUsers}
-            className={`
-              flex flex-col items-center justify-center gap-1
-              rounded-md px-2 py-2 text-xs transition-colors w-full
-              md:flex-row md:gap-3 md:px-3 md:py-2.5 md:text-sm
-              md:justify-start
-              ${
-                usersActive
-                  ? 'bg-primary text-primary-foreground font-medium'
-                  : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-              }
-            `}
+            className={`${menuClass(usersActive)} w-full`}
+            aria-expanded={usersOpen}
           >
             <Users size={20} />
 
@@ -105,7 +101,6 @@ export default function Sidebar({ collapsed }) {
             />
           </button>
 
-          {/* Users submenu */}
           {!collapsed && (
             <div
               className={`
@@ -113,10 +108,13 @@ export default function Sidebar({ collapsed }) {
                 ${usersOpen ? 'max-h-40 opacity-100' : 'max-h-0 opacity-0'}
               `}
             >
-              <div className="mt-1 mr-4 border-r pr-3 flex flex-col gap-1">
+              <div className="mt-1 mr-4 border-r border-sidebar-border pr-3 flex flex-col gap-1">
                 {userSubItems.map((item) => {
                   const Icon = item.icon;
-                  const active = isActive(item.href);
+                  const active =
+                    item.href === '/users'
+                      ? location === '/users'
+                      : location === item.href;
 
                   return (
                     <Link
@@ -127,8 +125,8 @@ export default function Sidebar({ collapsed }) {
                         text-sm transition-colors
                         ${
                           active
-                            ? 'bg-muted text-foreground font-medium'
-                            : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                            ? 'bg-sidebar-accent text-sidebar-primary font-medium'
+                            : 'text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground'
                         }
                       `}
                     >
@@ -145,23 +143,12 @@ export default function Sidebar({ collapsed }) {
         {/* Other menu items */}
         {otherMenuItems.map((item) => {
           const Icon = item.icon;
-          const active = isActive(item.href);
 
           return (
             <Link
               key={item.href}
               href={item.href}
-              className={`
-                flex flex-col items-center justify-center gap-1
-                rounded-md px-2 py-2 text-xs transition-colors
-                md:flex-row md:gap-3 md:px-3 md:py-2.5 md:text-sm
-                md:justify-start
-                ${
-                  active
-                    ? 'bg-primary text-primary-foreground font-medium'
-                    : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-                }
-              `}
+              className={menuClass(isActive(item.href))}
             >
               <Icon size={20} />
               <span className={collapsed ? 'md:hidden' : 'md:block'}>

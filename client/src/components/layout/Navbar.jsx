@@ -1,12 +1,15 @@
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
-import { Menu, LogOut } from 'lucide-react';
+import { Menu, LogOut, Sun, Moon } from 'lucide-react';
 import { useStore } from '@/store/store';
 import { useLocation } from 'wouter';
 
 export default function Navbar({ onMenuClick }) {
   const user = useStore((state) => state.user);
   const logout = useStore((state) => state.logout);
+  const theme = useStore((state) => state.theme);
+  const toggleTheme = useStore((state) => state.toggleTheme);
+
   const [, navigate] = useLocation();
 
   const handleLogout = async () => {
@@ -39,7 +42,17 @@ export default function Navbar({ onMenuClick }) {
         <span className="hidden sm:block text-sm text-muted-foreground">
           {user?.name || 'کاربر'}
         </span>
-
+        <Button
+          variant="ghost"
+          size="icon"
+          onClick={toggleTheme}
+          title={theme === 'dark' ? 'تم روشن' : 'تم تیره'}
+          aria-label={
+            theme === 'dark' ? 'فعال کردن تم روشن' : 'فعال کردن تم تیره'
+          }
+        >
+          {theme === 'dark' ? <Sun size={20} /> : <Moon size={20} />}
+        </Button>
         <Button
           variant="ghost"
           size="sm"

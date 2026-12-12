@@ -152,6 +152,28 @@ const UserSchema = new mongoose.Schema({
   },
 });
 
+/**
+ * todo
+ * تو پروداکشن ایندکس های سفارشی درست کنم
+ * چون کارمند ها شماره قرارداد ندارند
+ * و شماره قرارداد تکراری هم دیتابیس اجازه نمیده
+ * شماره قرارداد همه کارمندا میشه نال
+ * و اجازه ساخت نماینده
+ * 
+ * باید این ایندکس رو بذارم:
+ * db.users.createIndex(
+  { contractNumber: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      role: 'contractor',
+      contractNumber: { $type: 'number' },
+    },
+    name: 'unique_contractor_contract_number',
+  }
+)
+ */
+
 UserSchema.index(
   { contractNumber: 1 },
   {

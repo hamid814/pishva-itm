@@ -37,6 +37,13 @@ const userService = {
       method: 'POST',
       body: userData,
     }),
+
+  // ویرایش کاربر
+  updateUser: (id, userData) =>
+    api(`/users/${id}`, {
+      method: 'PUT',
+      body: userData,
+    }),
 };
 
 export default userService;

@@ -86,12 +86,20 @@ export const getMe = async (req, res) => {
 
 export const changePassword = async (req, res) => {
   const { currentPassword, newPassword } = req.body ?? {};
-  if (typeof currentPassword !== 'string' || !currentPassword ||
-      typeof newPassword !== 'string' || !newPassword.trim()) {
-    return res.status(400).json({ message: 'رمز فعلی و رمز جدید را وارد کنید.' });
+  if (
+    typeof currentPassword !== 'string' ||
+    !currentPassword ||
+    typeof newPassword !== 'string' ||
+    !newPassword.trim()
+  ) {
+    return res
+      .status(400)
+      .json({ message: 'رمز فعلی و رمز جدید را وارد کنید.' });
   }
   if (Buffer.byteLength(newPassword) > 72) {
-    return res.status(400).json({ message: 'رمز جدید نباید بیشتر از ۷۲ بایت باشد.' });
+    return res
+      .status(400)
+      .json({ message: 'رمز جدید نباید بیشتر از ۷۲ بایت باشد.' });
   }
 
   try {
@@ -103,7 +111,9 @@ export const changePassword = async (req, res) => {
       return res.status(400).json({ message: 'رمز عبور فعلی اشتباه است.' });
     }
     if (await user.matchPassword(newPassword)) {
-      return res.status(400).json({ message: 'رمز جدید باید با رمز فعلی متفاوت باشد.' });
+      return res
+        .status(400)
+        .json({ message: 'رمز جدید باید با رمز فعلی متفاوت باشد.' });
     }
 
     user.password = newPassword;

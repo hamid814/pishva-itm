@@ -4,12 +4,13 @@ import {
   getUsers,
   updateUser,
 } from '../controllers/userController.js';
-import { protect, authorize } from '../middlewares/authMiddleware.js';
+import { protect, requirePasswordChanged, authorize } from '../middlewares/authMiddleware.js';
 
 const router = express.Router();
 
-router.get('/', protect, authorize('admin', 'superuser'), getUsers);
-router.post('/', protect, authorize('admin', 'superuser'), createUser);
-router.put('/:id', protect, authorize('admin', 'superuser'), updateUser);
+router.use(protect, requirePasswordChanged, authorize('admin', 'superuser'));
+router.get('/', getUsers);
+router.post('/', createUser);
+router.put('/:id', updateUser);
 
 export default router;

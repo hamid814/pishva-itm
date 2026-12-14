@@ -23,6 +23,13 @@ export const protect = async (req, res, next) => {
       });
     }
 
+    if (!user.isActive) {
+      return res.status(403).json({
+        ok: false,
+        message: 'حساب کاربری شما غیرفعال است.',
+      });
+    }
+
     req.user = user;
 
     next();
@@ -32,6 +39,17 @@ export const protect = async (req, res, next) => {
       message: 'توکن نامعتبر یا منقضی شده است.',
     });
   }
+};
+
+export const requirePasswordChanged = (req, res, next) => {
+  if (req.user.isFirstLogin) {
+    return res.status(403).json({
+      ok: false,
+      code: 'PASSWORD_CHANGE_REQUIRED',
+      message: 'ابتدا رمز عبور اولیه را تغییر دهید.',
+    });
+  }
+  next();
 };
 
 // Authorize user roles

@@ -33,12 +33,12 @@ const Login = () => {
     clearError();
 
     try {
-      await login({
+      const { user } = await login({
         phoneNumber: phoneNumber.trim(),
         password,
       });
 
-      navigate('/');
+      navigate(user.isFirstLogin ? '/change-password' : '/', { replace: true });
     } catch {
       // Error is managed by authSlice
     }

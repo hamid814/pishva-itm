@@ -1,5 +1,13 @@
 import User from '../models/User.js';
 
+const publicUser = (user) => ({
+  id: user._id,
+  name: user.name,
+  phoneNumber: user.phoneNumber,
+  role: user.role,
+  isFirstLogin: user.isFirstLogin,
+});
+
 // Login
 export const login = async (req, res) => {
   try {
@@ -27,6 +35,13 @@ export const login = async (req, res) => {
       });
     }
 
+    if (!user.isActive) {
+      return res.status(403).json({
+        ok: false,
+        message: 'حساب کاربری شما غیرفعال است.',
+      });
+    }
+
     const token = user.getSignedJwtToken();
 
     res.cookie('token', token, {
@@ -38,12 +53,7 @@ export const login = async (req, res) => {
 
     return res.status(200).json({
       message: 'ورود موفقیت‌آمیز بود.',
-      user: {
-        id: user._id,
-        name: user.name,
-        phoneNumber: user.phoneNumber,
-        role: user.role,
-      },
+      user: publicUser(user),
     });
   } catch (error) {
     return res.status(500).json({
@@ -70,11 +80,37 @@ export const logout = (req, res) => {
 export const getMe = async (req, res) => {
   return res.status(200).json({
     ok: true,
-    user: {
-      id: req.user._id,
-      name: req.user.name,
-      phoneNumber: req.user.phoneNumber,
-      role: req.user.role,
-    },
+    user: publicUser(req.user),
   });
+};
+
+export const changePassword = async (req, res) => {
+  const { currentPassword, newPassword } = req.body ?? {};
+  if (typeof currentPassword !== 'string' || !currentPassword ||
+      typeof newPassword !== 'string' || !newPassword.trim()) {
+    return res.status(400).json({ message: 'رمز فعلی و رمز جدید را وارد کنید.' });
+  }
+  if (Buffer.byteLength(newPassword) > 72) {
+    return res.status(400).json({ message: 'رمز جدید نباید بیشتر از ۷۲ بایت باشد.' });
+  }
+
+  try {
+    const user = await User.findById(req.user._id).select('+password');
+    if (!user?.isActive) {
+      return res.status(403).json({ message: 'حساب کاربری در دسترس نیست.' });
+    }
+    if (!(await user.matchPassword(currentPassword))) {
+      return res.status(400).json({ message: 'رمز عبور فعلی اشتباه است.' });
+    }
+    if (await user.matchPassword(newPassword)) {
+      return res.status(400).json({ message: 'رمز جدید باید با رمز فعلی متفاوت باشد.' });
+    }
+
+    user.password = newPassword;
+    user.isFirstLogin = false;
+    await user.save();
+    return res.json({ ok: true, user: publicUser(user) });
+  } catch {
+    return res.status(500).json({ message: 'ذخیره رمز جدید انجام نشد.' });
+  }
 };

@@ -340,6 +340,9 @@ export default function CreateUser() {
                         id="contractNumber"
                         name="contractNumber"
                         type="number"
+                        min="1"
+                        max={Number.MAX_SAFE_INTEGER}
+                        step="1"
                         value={formData.contractNumber}
                         onChange={handleChange}
                         required
@@ -381,6 +384,10 @@ export default function CreateUser() {
                           id="parentContractNumber"
                           name="parentContractNumber"
                           type="number"
+                          min="1"
+                          max={Number.MAX_SAFE_INTEGER}
+                          step="1"
+                          required
                           value={formData.parentContractNumber}
                           onChange={handleChange}
                         />

@@ -1,6 +1,9 @@
 import api from '@/lib/api';
 
 const authService = {
+  changePassword: (credentials) =>
+    api('/auth/change-password', { method: 'POST', body: credentials }),
+
   login: (credentials) =>
     api('/auth/login', {
       method: 'POST',

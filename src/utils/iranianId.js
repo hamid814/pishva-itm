@@ -1,10 +1,7 @@
-const normalizeDigits = (value) =>
-  String(value ?? '')
-    .replace(/[۰-۹]/g, (digit) => String(digit.charCodeAt(0) - 0x06f0))
-    .replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 0x0660))
-    .replace(/[\s-]/g, '');
+import { normalizeDigits } from './normalize.js';
 
-export const normalizeNationalId = (value) => normalizeDigits(value);
+export const normalizeNationalId = (value) =>
+  normalizeDigits(value).replace(/[\s-]/g, '');
 
 // کد ملی اشخاص حقیقی
 export const isValidNaturalId = (value) => {

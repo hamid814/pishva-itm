@@ -34,6 +34,11 @@ const authSlice = (set) => ({
     }
   },
 
+  changePassword: async (credentials) => {
+    const { user } = await authService.changePassword(credentials);
+    set({ user, error: null });
+  },
+
   // Logout
   logout: async () => {
     set({ isLoading: true, error: null });

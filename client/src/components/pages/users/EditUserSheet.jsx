@@ -35,7 +35,6 @@ const initialForm = {
   address: '',
   plateNumber: '',
   isActive: 'true',
-  contractNumber: '',
   area: '',
   hasOneContract: 'true',
   parentContractNumber: '',
@@ -79,7 +78,6 @@ export default function EditUserSheet({ user, open, onOpenChange, onSaved }) {
       address: user.address || '',
       plateNumber: user.plateNumber || '',
       isActive: String(user.isActive ?? true),
-      contractNumber: user.contractNumber ?? '',
       area: user.area ?? '',
       hasOneContract: String(user.hasOneContract ?? true),
       parentContractNumber: user.parentContractNumber ?? '',
@@ -103,9 +101,6 @@ export default function EditUserSheet({ user, open, onOpenChange, onSaved }) {
       ...formData,
       isActive: formData.isActive === 'true',
       hasOneContract: formData.hasOneContract === 'true',
-      contractNumber: formData.contractNumber
-        ? Number(formData.contractNumber)
-        : undefined,
       area: formData.area ? Number(formData.area) : undefined,
       parentContractNumber:
         formData.hasOneContract === 'false' && formData.parentContractNumber
@@ -319,14 +314,11 @@ export default function EditUserSheet({ user, open, onOpenChange, onSaved }) {
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className={fieldClass}>
-                    <Label htmlFor="contractNumber">شماره قرارداد *</Label>
+                    <Label htmlFor="contractNumber">شماره قرارداد (غیرقابل تغییر)</Label>
                     <Input
                       id="contractNumber"
-                      name="contractNumber"
-                      type="number"
-                      value={formData.contractNumber}
-                      onChange={handleChange}
-                      required
+                      value={user?.contractNumber ?? ''}
+                      readOnly
                     />
                   </div>
 
@@ -365,6 +357,10 @@ export default function EditUserSheet({ user, open, onOpenChange, onSaved }) {
                         id="parentContractNumber"
                         name="parentContractNumber"
                         type="number"
+                        min="1"
+                        max={Number.MAX_SAFE_INTEGER}
+                        step="1"
+                        required
                         value={formData.parentContractNumber}
                         onChange={handleChange}
                       />

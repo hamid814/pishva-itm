@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
+import { normalizeDigits } from '../utils/normalize.js';
 
 import {
   normalizeNationalId,
@@ -11,7 +12,7 @@ import {
 const normalizePhoneNumber = (phoneNumber) => {
   if (!phoneNumber) return phoneNumber;
 
-  let phone = String(phoneNumber).trim();
+  let phone = normalizeDigits(phoneNumber).trim();
 
   // حذف فاصله، خط تیره و کاراکترهای اضافی
   phone = phone.replace(/\D/g, '');
@@ -94,7 +95,9 @@ const UserSchema = new mongoose.Schema({
     required: function () {
       return this.role === 'contractor';
     },
+    immutable: true,
     min: [1, 'شماره قرارداد باید عددی مثبت باشد.'],
+    validate: [Number.isSafeInteger, 'شماره قرارداد باید عدد صحیح معتبر باشد.'],
   },
   hasOneContract: {
     type: Boolean,
@@ -102,6 +105,11 @@ const UserSchema = new mongoose.Schema({
   },
   parentContractNumber: {
     type: Number, // itself number for parents
+    required: function () {
+      return this.role === 'contractor' && !this.hasOneContract;
+    },
+    min: [1, 'شماره قرارداد مادر باید مثبت باشد.'],
+    validate: [Number.isSafeInteger, 'شماره قرارداد مادر باید عدد صحیح معتبر باشد.'],
   },
   calculatedChargeDebt: {
     type: Number,
@@ -174,7 +182,7 @@ const UserSchema = new mongoose.Schema({
     required: [true, 'Please add a password'],
     select: false,
   },
-});
+}, { timestamps: true });
 
 /**
  * todo

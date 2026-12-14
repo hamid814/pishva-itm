@@ -1,5 +1,6 @@
 import User from '../models/User.js';
 import { isValidJalaliDate } from '../utils/date.js';
+import mongoose from 'mongoose';
 
 // Create User
 export const createUser = async (req, res) => {
@@ -120,15 +121,13 @@ export const createUser = async (req, res) => {
 
     const user = await User.create(userData);
 
+    const createdUser = user.toObject();
+    delete createdUser.password;
+
     return res.status(201).json({
       ok: true,
       message: 'کاربر با موفقیت ایجاد شد.',
-      user: {
-        id: user._id,
-        name: user.name,
-        phoneNumber: user.phoneNumber,
-        role: user.role,
-      },
+      user: createdUser,
     });
   } catch (error) {
     if (error.code === 11000) {
@@ -176,8 +175,10 @@ export const getUsers = async (req, res) => {
     const query = {};
 
     if (search.trim()) {
+      const searchTerm = search.trim();
+
       const searchRegex = new RegExp(
-        search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
+        searchTerm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
         'i',
       );
 
@@ -187,6 +188,12 @@ export const getUsers = async (req, res) => {
         { phoneNumber: searchRegex },
         { nationalId: searchRegex },
       ];
+
+      const contractNumber = Number(searchTerm);
+
+      if (searchTerm !== '' && Number.isSafeInteger(contractNumber)) {
+        query.$or.push({ contractNumber });
+      }
     }
 
     if (role) {
@@ -227,6 +234,177 @@ export const getUsers = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: 'خطا در دریافت لیست کاربران',
+    });
+  }
+};
+
+// Update User
+export const updateUser = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({
+        ok: false,
+        message: 'شناسه کاربر معتبر نیست.',
+      });
+    }
+
+    const user = await User.findById(id);
+
+    if (!user) {
+      return res.status(404).json({
+        ok: false,
+        message: 'کاربر موردنظر پیدا نشد.',
+      });
+    }
+
+    // Admin can only edit contractors
+    if (req.user.role === 'admin' && user.role !== 'contractor') {
+      return res.status(403).json({
+        ok: false,
+        message: 'شما مجاز به ویرایش این کاربر نیستید.',
+      });
+    }
+
+    const {
+      name,
+      otherNames,
+      title,
+      phoneNumber,
+      naturalOrLegal,
+      nationalId,
+      businessType,
+      contactInfoName,
+      contactInfoPosition,
+      address,
+      plateNumber,
+      isActive,
+      contractNumber,
+      area,
+      hasOneContract,
+      parentContractNumber,
+      contractStartDate,
+    } = req.body;
+
+    // Common fields
+    const commonFields = {
+      name,
+      otherNames,
+      title,
+      phoneNumber,
+      naturalOrLegal,
+      nationalId,
+    };
+
+    Object.entries(commonFields).forEach(([key, value]) => {
+      if (value !== undefined) {
+        user[key] = value;
+      }
+    });
+
+    if (isActive !== undefined) {
+      user.isActive = isActive === true || isActive === 'true';
+    }
+
+    // Contractor fields
+    if (user.role === 'contractor') {
+      const contractorFields = {
+        businessType,
+        address,
+        plateNumber,
+        contractNumber,
+        area,
+        contractStartDate,
+      };
+
+      Object.entries(contractorFields).forEach(([key, value]) => {
+        if (value !== undefined) {
+          user[key] = value;
+        }
+      });
+
+      if (naturalOrLegal === 'legal' || user.naturalOrLegal === 'legal') {
+        user.contactInfo = {
+          name: contactInfoName ?? user.contactInfo?.name,
+          position: contactInfoPosition ?? user.contactInfo?.position,
+        };
+      } else {
+        user.contactInfo = undefined;
+      }
+
+      if (hasOneContract !== undefined) {
+        user.hasOneContract =
+          hasOneContract === true || hasOneContract === 'true';
+      }
+
+      if (user.hasOneContract) {
+        user.parentContractNumber = undefined;
+      } else if (parentContractNumber !== undefined) {
+        user.parentContractNumber = parentContractNumber;
+      }
+
+      if (
+        !user.contractNumber ||
+        !user.area ||
+        (!user.hasOneContract && !user.parentContractNumber)
+      ) {
+        return res.status(400).json({
+          ok: false,
+          message: 'اطلاعات قرارداد و مساحت را به‌درستی تکمیل کنید.',
+        });
+      }
+
+      if (
+        user.contractStartDate &&
+        !isValidJalaliDate(user.contractStartDate)
+      ) {
+        return res.status(400).json({
+          ok: false,
+          message: 'تاریخ شروع قرارداد معتبر نیست.',
+        });
+      }
+    }
+
+    await user.save();
+
+    const updatedUser = user.toObject();
+    delete updatedUser.password;
+
+    return res.status(200).json({
+      ok: true,
+      message: 'اطلاعات کاربر با موفقیت ویرایش شد.',
+      user: updatedUser,
+    });
+  } catch (error) {
+    if (error.code === 11000) {
+      if (error.keyPattern?.contractNumber) {
+        return res.status(409).json({
+          ok: false,
+          message: 'این شماره قرارداد قبلاً ثبت شده است.',
+        });
+      }
+
+      if (error.keyPattern?.phoneNumber) {
+        return res.status(409).json({
+          ok: false,
+          message: 'این شماره موبایل قبلاً ثبت شده است.',
+        });
+      }
+    }
+
+    if (error.name === 'ValidationError' || error.name === 'CastError') {
+      return res.status(400).json({
+        ok: false,
+        message: error.message,
+      });
+    }
+
+    console.error('Update User Error:', error);
+
+    return res.status(500).json({
+      ok: false,
+      message: 'خطای سرور هنگام ویرایش کاربر.',
     });
   }
 };

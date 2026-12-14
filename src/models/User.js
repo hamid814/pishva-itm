@@ -2,6 +2,12 @@ import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 
+import {
+  normalizeNationalId,
+  isValidNaturalId,
+  isValidLegalId,
+} from '../utils/iranianId.js';
+
 const normalizePhoneNumber = (phoneNumber) => {
   if (!phoneNumber) return phoneNumber;
 
@@ -48,6 +54,22 @@ const UserSchema = new mongoose.Schema({
   nationalId: {
     type: String,
     required: true,
+    trim: true,
+    set: normalizeNationalId,
+    validate: {
+      validator: function (value) {
+        if (this?.naturalOrLegal === 'natural') {
+          return isValidNaturalId(value);
+        }
+
+        if (this?.naturalOrLegal === 'legal') {
+          return isValidLegalId(value);
+        }
+
+        return false;
+      },
+      message: 'کد ملی یا شناسه ملی واردشده معتبر نیست.',
+    },
   },
   isFirstLogin: {
     type: Boolean,
@@ -67,11 +89,12 @@ const UserSchema = new mongoose.Schema({
     ],
   },
   contractNumber: {
+    /*  یکتا بودن شماره قرارداد توسط ایندکس بررسی میشود  */
     type: Number,
-    unique: true,
     required: function () {
       return this.role === 'contractor';
     },
+    min: [1, 'شماره قرارداد باید عددی مثبت باشد.'],
   },
   hasOneContract: {
     type: Boolean,
@@ -100,6 +123,7 @@ const UserSchema = new mongoose.Schema({
     required: function () {
       return this.role === 'contractor';
     },
+    min: [0.01, 'مساحت باید بیشتر از صفر باشد.'],
   },
   waterBranchSize: {
     type: Number,

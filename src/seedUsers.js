@@ -122,8 +122,7 @@ const makeJalaliDate = (index) => {
 };
 
 const buildContractor = (index) => {
-  const isChild = index % 6 === 1;
-  const owner = isChild ? index - 1 : index;
+  const owner = index % 6 === 1 ? index - 1 : index;
   const isLegal = owner % 4 === 0;
   const isActive = index % 7 !== 0;
   const contractNumber = 880000 + index;
@@ -140,7 +139,6 @@ const buildContractor = (index) => {
 
   const waterBranchSize = pick([0, 0, 0.5, 1, 1.5, 2, 3, 4], index);
 
-  const hasOneContract = index % 6 > 1 || (!isChild && index + 1 >= CONTRACTOR_COUNT);
 
   return {
     name: isLegal ? pick(companyNames, owner) : makeName(owner),
@@ -180,13 +178,6 @@ const buildContractor = (index) => {
     contractNumber,
 
     area,
-
-    hasOneContract,
-
-    // طبق ساختار فعلی مدل:
-    // برای قراردادهای چندگانه، شماره قرارداد مادر
-    // در رکورد مادر برابر شماره قرارداد خودش است.
-    parentContractNumber: hasOneContract ? undefined : 880000 + owner,
 
     calculatedChargeDebt: chargeDebt,
 
@@ -277,20 +268,18 @@ const seedUsers = async () => {
         const contractor = userData.role === 'contractor';
         const number = userData.contractNumber;
         const existing = await User.findOne({ phoneNumber: userData.phoneNumber });
-        const child = contractor && !userData.hasOneContract && number !== userData.parentContractNumber;
-        if ((existing && !child) || (contractor && (
+        const additional = contractor && (number - 880000) % 6 === 1;
+        if ((existing && !additional) || (contractor && (
           await Contract.exists({ contractNumber: number }) ||
           await User.collection.findOne({ contractNumber: number }, { projection: { _id: 1 } })
         ))) {
           skipped++;
           continue;
         }
-        if (child) {
+        if (additional) {
           if (!existing || existing.nationalId !== userData.nationalId ||
-              !(await Contract.exists({
-                user: existing._id, isPrimary: true, contractNumber: userData.parentContractNumber,
-              }))) {
-            throw new Error('Matching primary contract missing');
+              existing.role !== 'contractor') {
+            throw new Error('Matching contractor missing');
           }
           await addContract(existing, userData);
         } else {

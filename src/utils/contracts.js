@@ -3,7 +3,7 @@ import Contract, { contractFields } from '../models/Contract.js';
 
 // Temporary adapter for embedded records until the data migration.
 const legacySchema = User.schema.clone();
-legacySchema.add({ ...contractFields, hasOneContract: Boolean, parentContractNumber: Number });
+legacySchema.add(contractFields);
 const LegacyUser = User.db.model('LegacyUser', legacySchema, 'users');
 
 export function editableUser(user) {
@@ -19,13 +19,15 @@ export function contractData(source) {
 }
 
 export function withContracts(user, contracts) {
-  const primary = contracts.find(c => c.isPrimary);
-  if (!primary) return { ...user, contracts };
-  return {
-    ...user, ...contractData(primary), contracts,
-    hasOneContract: contracts.length === 1,
-    parentContractNumber: contracts.length > 1 ? primary.contractNumber : undefined,
-  };
+  // Hide retired fields from pre-migration records without modifying stored data.
+  const result = { ...user, contracts: contracts.map(c => {
+    const item = { ...c };
+    delete item.isPrimary;
+    return item;
+  }) };
+  delete result.hasOneContract;
+  delete result.parentContractNumber;
+  return result;
 }
 
 export async function assertAvailable(number) {
@@ -37,35 +39,58 @@ export async function assertAvailable(number) {
   }
 }
 
-export async function createAccount(data, firstContract) {
+export async function createAccount(data, input) {
   const user = new User(data);
   if (user.role !== 'contractor') return { user: await user.save(), contracts: [] };
-  const primary = new Contract({
-    ...contractData(firstContract ?? {}), user: user._id, isPrimary: true,
-  });
-  await saveWithFirstContract(user, primary);
-  return { user, contracts: [primary.toObject()] };
+  const rows = Array.isArray(input) ? input : [input];
+  if (!rows.length) throw user.invalidate('role', 'حداقل یک قرارداد لازم است.');
+  const contracts = rows.map(row => new Contract({
+    ...contractData(row ?? {}), user: user._id,
+  }));
+  await saveInitialContracts(user, contracts);
+  return { user, contracts: contracts.map(c => c.toObject()) };
 }
 
-export async function saveWithFirstContract(user, primary) {
-  await Promise.all([user.validate(), primary.validate()]);
-  await assertAvailable(primary.contractNumber);
-  // Standalone MongoDB: persist the contract before granting the role.
-  await primary.save();
+export function saveWithFirstContract(user, contract) {
+  return saveInitialContracts(user, [contract]);
+}
+
+async function saveInitialContracts(user, contracts) {
+  await user.validate();
+  for (const contract of contracts) await contract.validate();
+  const numbers = contracts.map(contract => contract.contractNumber);
+  if (new Set(numbers).size !== numbers.length) {
+    throw user.invalidate('role', 'شماره قراردادها نباید تکراری باشند.');
+  }
+  const filter = { contractNumber: { $in: numbers } };
+  const [legacy, existing] = await Promise.all([
+    User.collection.findOne(filter, { projection: { contractNumber: 1 } }),
+    Contract.findOne(filter).select('contractNumber').lean(),
+  ]);
+  if (legacy || existing) {
+    const number = (legacy ?? existing).contractNumber;
+    throw Object.assign(new Error('شماره قرارداد تکراری است.'), {
+      code: 11000, keyPattern: { contractNumber: 1 }, keyValue: { contractNumber: number },
+    });
+  }
+  // Standalone MongoDB: compensate only writes from this request.
   try {
+    await Contract.insertMany(contracts, { ordered: true });
     await user.save();
   } catch (error) {
     if (!(await User.exists({ _id: user._id, role: 'contractor' }))) {
-      await Contract.deleteOne({ _id: primary._id, user: user._id });
+      await Contract.deleteMany({
+        user: user._id, _id: { $in: contracts.map(c => c._id) },
+      });
     }
     throw error;
   }
 }
 
 export async function addContract(user, data) {
-  if (!(await Contract.exists({ user: user._id, isPrimary: true }))) {
-    const error = new Error('ابتدا قرارداد اصلی این حساب باید به ساختار جدید منتقل شود.');
-    error.code = 'PRIMARY_REQUIRED';
+  if (!(await Contract.exists({ user: user._id }))) {
+    const error = new Error('ابتدا قرارداد قبلی این حساب باید به ساختار جدید منتقل شود.');
+    error.code = 'LEGACY_CONTRACT';
     throw error;
   }
   const contract = new Contract({ ...contractData(data), user: user._id });

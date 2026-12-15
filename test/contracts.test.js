@@ -40,14 +40,14 @@ test('contract requires owner, positive integer number, area and valid optional 
   }
 });
 
-test('primary fields are projected without replacing the account ID', () => {
-  const user = { _id: 'owner' };
-  const primary = { _id: 'primary', contractNumber: 10, isPrimary: true, area: 35 };
-  const result = withContracts(user, [{ contractNumber: 11 }, primary]);
-  assert.equal(result._id, user._id);
-  assert.equal(result.area, 35);
-  assert.equal(result.parentContractNumber, 10);
-  assert.equal(result.hasOneContract, false);
+test('contracts remain peers and obsolete flags are not exposed', () => {
+  const account = { _id: 'owner', hasOneContract: false, parentContractNumber: 10 };
+  const list = [{ contractNumber: 11 }, { contractNumber: 10, isPrimary: true, area: 35 }];
+  assert.deepEqual(withContracts(account, list), {
+    _id: 'owner', contracts: [{ contractNumber: 11 }, { contractNumber: 10, area: 35 }],
+  });
+  assert.equal(Contract.schema.path('isPrimary'), undefined);
+  assert(!Contract.schema.indexes().some(([, opts]) => opts.partialFilterExpression?.isPrimary));
 });
 
 test('old contracts stay editable without loading a password', async () => {

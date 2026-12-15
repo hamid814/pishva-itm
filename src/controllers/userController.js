@@ -6,7 +6,6 @@ import {
 } from '../utils/contracts.js';
 import { canManage, requestedRoles, roleCodes } from '../utils/userRoles.js';
 import { normalizeDigits } from '../utils/normalize.js';
-import { normalizeNationalId } from '../utils/iranianId.js';
 import { isValidJalaliDate } from '../utils/date.js';
 import mongoose from 'mongoose';
 
@@ -21,21 +20,8 @@ const parseBoolean = (value) => {
 const invalidBoolean = (res) =>
   res.status(400).json({
     ok: false,
-    message: 'وضعیت فعالیت و تک‌قراردادی فقط مقدار true یا false می‌پذیرند.',
+    message: 'وضعیت فعالیت باید true یا false باشد.',
   });
-
-const parentError = async (number, parent, nationalId) => {
-  if (!parent) return 'شماره قرارداد مادر باید عدد صحیح مثبت و معتبر باشد.';
-  if (parent === number) return null;
-  const exists = await User.collection.findOne({
-    role: 'contractor',
-    contractNumber: parent,
-    hasOneContract: false,
-    parentContractNumber: parent,
-    nationalId: normalizeNationalId(nationalId),
-  });
-  return exists ? null : 'قرارداد مادر با این شماره و شناسه ملی پیدا نشد.';
-};
 
 // Create User
 export const createUser = async (req, res) => {
@@ -47,19 +33,13 @@ export const createUser = async (req, res) => {
       phoneNumber,
       naturalOrLegal,
       nationalId,
-      businessType,
       contactInfoName,
       contactInfoPosition,
-      address,
-      plateNumber,
       password,
-      area,
-      contractStartDate,
     } = req.body;
 
     const isActive = parseBoolean(req.body.isActive);
-    const hasOneContract = parseBoolean(req.body.hasOneContract);
-    if (isActive === null || hasOneContract === null) return invalidBoolean(res);
+    if (isActive === null) return invalidBoolean(res);
 
     const assignment = requestedRoles(req.body, req.roleCatalog);
     if (!assignment) {
@@ -88,28 +68,35 @@ export const createUser = async (req, res) => {
       });
     }
 
-    // Validate contractor information
-    const contractNumber = parseContractNumber(req.body.contractNumber);
-    const parentContractNumber = parseContractNumber(req.body.parentContractNumber);
-    if (role === 'contractor') {
-      if (!contractNumber || !area) {
-        return res.status(400).json({
-          ok: false,
-          message: 'شماره قرارداد باید عدد صحیح مثبت و معتبر باشد و مساحت الزامی است.',
-        });
-      }
-
-      if (hasOneContract === false && parentContractNumber !== contractNumber) {
-        return res.status(400).json({ message: 'قرارداد بعدی را به حساب مالک موجود اضافه کنید.' });
-      }
+    // Keep accepting the previous single-contract payload.
+    const rows = req.body.contracts === undefined
+      ? (role === 'contractor' ? [req.body] : [])
+      : req.body.contracts;
+    if (!Array.isArray(rows) || (role === 'contractor' && !rows.length)) {
+      return res.status(400).json({ ok: false, message: 'برای پیمانکار حداقل یک قرارداد ثبت کنید.' });
     }
-
-    // Validate Jalali date
-    if (contractStartDate && !isValidJalaliDate(contractStartDate)) {
-      return res.status(400).json({
-        ok: false,
-        message: 'تاریخ شروع قرارداد معتبر نیست.',
-      });
+    if (role !== 'contractor' && rows.length) {
+      return res.status(400).json({ ok: false, message: 'ثبت قرارداد نیازمند نقش پیمانکار است.' });
+    }
+    const initialContracts = [];
+    const numbers = new Set();
+    for (const [index, row] of rows.entries()) {
+      const contractNumber = parseContractNumber(row?.contractNumber);
+      const label = 'قرارداد ردیف ' + (index + 1).toLocaleString('fa-IR');
+      let problem;
+      if (!contractNumber) problem = 'شماره باید عدد صحیح مثبت باشد.';
+      else if (numbers.has(contractNumber)) problem = 'شماره قرارداد تکراری است.';
+      else if (!['number', 'string'].includes(typeof row.area) ||
+          !Number.isFinite(Number(row.area)) || Number(row.area) < 0.01) {
+        problem = 'مساحت باید حداقل ۰٫۰۱ متر مربع باشد.';
+      } else if (row.contractStartDate &&
+          !isValidJalaliDate(normalizeDigits(row.contractStartDate).trim())) {
+        problem = 'تاریخ شروع قرارداد معتبر نیست.';
+      }
+      if (problem) return res.status(400).json({ ok: false, message: label + ' — ' + problem });
+      numbers.add(contractNumber);
+      const { area, contractStartDate, businessType, address, plateNumber } = row;
+      initialContracts.push({ contractNumber, area, contractStartDate, businessType, address, plateNumber });
     }
 
     // Check duplicate phone number
@@ -138,10 +125,7 @@ export const createUser = async (req, res) => {
     if (role === 'contractor' && naturalOrLegal === 'legal') {
       userData.contactInfo = { name: contactInfoName, position: contactInfoPosition };
     }
-    const first = role === 'contractor'
-      ? { contractNumber, area, contractStartDate, businessType, address, plateNumber }
-      : null;
-    const { user, contracts } = await createAccount(userData, first);
+    const { user, contracts } = await createAccount(userData, initialContracts);
     const createdUser = withContracts(user.toObject(), contracts);
     createdUser.canEdit = canManage(req.actorRoles, user, req.roleCatalog, 'update');
     createdUser.roles = roleCodes(user, req.roleCatalog);
@@ -157,7 +141,9 @@ export const createUser = async (req, res) => {
       if (error.keyPattern?.contractNumber) {
         return res.status(409).json({
           ok: false,
-          message: 'این شماره قرارداد قبلاً ثبت شده است.',
+          message: error.keyValue?.contractNumber
+            ? 'قرارداد شماره ' + error.keyValue.contractNumber + ' قبلاً ثبت شده است.'
+            : 'این شماره قرارداد قبلاً ثبت شده است.',
         });
       }
 
@@ -252,7 +238,7 @@ export const getUsers = async (req, res) => {
     ]);
 
     const contracts = await Contract.find({ user: { $in: users.map(u => u._id) } })
-      .sort({ isPrimary: -1, contractNumber: 1 }).lean();
+      .sort({ contractNumber: 1 }).lean();
     const grouped = new Map();
     for (const contract of contracts) {
       const key = String(contract.user);
@@ -302,7 +288,7 @@ export const createAdditionalContract = async (req, res) => {
     });
     return res.status(201).json({ contract });
   } catch (error) {
-    if (error.code === 'PRIMARY_REQUIRED') return res.status(409).json({ message: error.message });
+    if (error.code === 'LEGACY_CONTRACT') return res.status(409).json({ message: error.message });
     if (error.code === 11000) return res.status(409).json({ message: 'شماره قرارداد تکراری است.' });
     if (error.name === 'ValidationError') return res.status(400).json({ message: error.message });
     return res.status(500).json({ message: 'ثبت قرارداد انجام نشد.' });
@@ -372,16 +358,14 @@ export const updateUser = async (req, res) => {
       plateNumber,
       contractNumber,
       area,
-      parentContractNumber,
       contractStartDate,
     } = req.body;
 
     const isActive = parseBoolean(req.body.isActive);
-    const hasOneContract = parseBoolean(req.body.hasOneContract);
-    if (isActive === null || hasOneContract === null) return invalidBoolean(res);
+    if (isActive === null) return invalidBoolean(res);
 
     const contracts = user.role === 'contractor' && !user.contractNumber
-      ? await Contract.find({ user: user._id }).sort({ isPrimary: -1, contractNumber: 1 })
+      ? await Contract.find({ user: user._id }).sort({ contractNumber: 1 })
       : [];
     const firstContract = addingContractor && !user.contractNumber && !contracts.length;
     if (firstContract) {
@@ -390,14 +374,19 @@ export const updateUser = async (req, res) => {
           Number(area) < 0.01) {
         return res.status(400).json({ message: 'برای افزودن نقش پیمانکار، شماره و مساحت معتبر اولین قرارداد الزامی است.' });
       }
-      contracts.push(new Contract({ user: user._id, contractNumber, isPrimary: true }));
+      contracts.push(new Contract({ user: user._id, contractNumber }));
     }
-    const contract = req.body.contractId === undefined
-      ? contracts.find(c => c.isPrimary)
-      : contracts.find(c => String(c._id) === req.body.contractId);
-    if ((user.role === 'contractor' && !user.contractNumber && !contract) ||
-        (req.body.contractId !== undefined && !contract)) {
+    const changingContract = [area, contractNumber, businessType, address, plateNumber, contractStartDate]
+      .some(value => value !== undefined);
+    const contract = req.body.contractId !== undefined
+      ? contracts.find(c => String(c._id) === req.body.contractId)
+      : contracts.length === 1 ? contracts[0] : undefined;
+    if (req.body.contractId !== undefined && !contract) {
       return res.status(404).json({ message: 'قرارداد متعلق به این حساب پیدا نشد.' });
+    }
+    if (user.role === 'contractor' && !user.contractNumber && !contract &&
+        (changingContract || !contracts.length)) {
+      return res.status(400).json({ message: 'قرارداد موردنظر را برای ویرایش مشخص کنید.' });
     }
     const target = contract ?? user;
     // Common fields
@@ -405,8 +394,6 @@ export const updateUser = async (req, res) => {
         parseContractNumber(contractNumber) !== target.contractNumber) {
       return res.status(400).json({ ok: false, message: 'شماره قرارداد قابل تغییر نیست.' });
     }
-    const wasPrimary = !contract && user.role === 'contractor' && !user.hasOneContract &&
-      user.parentContractNumber === user.contractNumber;
     const commonFields = {
       name,
       otherNames,
@@ -449,54 +436,6 @@ export const updateUser = async (req, res) => {
         };
       } else {
         user.contactInfo = undefined;
-      }
-
-      if (contract) {
-        const primary = contracts.find(c => c.isPrimary);
-        if ((hasOneContract !== undefined && hasOneContract !== (contracts.length === 1)) ||
-            (parentContractNumber !== undefined &&
-             parseContractNumber(parentContractNumber) !== primary?.contractNumber)) {
-          return res.status(400).json({ message: 'وضعیت قرارداد از قراردادهای مالک تعیین می‌شود.' });
-        }
-      } else {
-        if (hasOneContract !== undefined) {
-          user.hasOneContract = hasOneContract;
-        }
-
-        if (user.hasOneContract) {
-          user.parentContractNumber = undefined;
-        } else {
-          const parent = parentContractNumber === undefined
-            ? user.parentContractNumber
-            : parseContractNumber(parentContractNumber);
-          const message = await parentError(user.contractNumber, parent, user.nationalId);
-          if (message) return res.status(400).json({ ok: false, message });
-          user.parentContractNumber = parent;
-        }
-
-        if (wasPrimary && (user.isModified('nationalId') ||
-            user.parentContractNumber !== user.contractNumber) &&
-            await User.collection.findOne({
-              role: 'contractor',
-              parentContractNumber: user.contractNumber,
-              _id: { $ne: user._id },
-            })) {
-          return res.status(409).json({
-            ok: false,
-            message: 'ابتدا قراردادهای فرزند را به مادر دیگری منتقل کنید.',
-          });
-        }
-
-        if (
-          !user.contractNumber ||
-          !user.area ||
-          (!user.hasOneContract && !(user.parentContractNumber > 0))
-        ) {
-          return res.status(400).json({
-            ok: false,
-            message: 'اطلاعات قرارداد و مساحت را به‌درستی تکمیل کنید.',
-          });
-        }
       }
 
       if (

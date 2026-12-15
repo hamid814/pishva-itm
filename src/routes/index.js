@@ -2,6 +2,9 @@ import express from 'express';
 
 import authRoutes from './authRoutes.js';
 import userRoutes from './userRoutes.js';
+import { protect, requirePasswordChanged, authorize } from '../middlewares/authMiddleware.js';
+import { permissions as p } from '../rbac.js';
+import { listContracts, updateContract } from '../controllers/contractController.js';
 
 const router = express.Router();
 
@@ -15,5 +18,8 @@ router.get('/health', (req, res) => {
 
 router.use('/auth', authRoutes);
 router.use('/users', userRoutes);
+router.get('/contracts', protect, requirePasswordChanged, authorize(p.readUsers), listContracts);
+router.put('/contracts/:number', protect, requirePasswordChanged,
+  authorize(p.updateUsers, p.updateContractors), updateContract);
 
 export default router;

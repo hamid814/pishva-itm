@@ -11,19 +11,15 @@ import { Input } from '@/components/ui/input';
 import EditUserSheet from '@/components/pages/users/EditUserSheet';
 
 const columns = [
-  { key: 'contractNumber', label: 'شماره قرارداد', default: true },
+  { key: 'contractCount', label: 'تعداد قرارداد', default: true },
   { key: 'name', label: 'نام و نام خانوادگی', default: true },
   { key: 'otherNames', label: 'نام های دیگر', default: false },
-  { key: 'area', label: 'مساحت', default: false },
   { key: 'role', label: 'نقش', default: false },
   { key: 'naturalOrLegal', label: 'نوع شخصیت', default: false },
   { key: 'phoneNumber', label: 'شماره موبایل', default: false },
   { key: 'isActive', label: 'وضعیت فعالیت', default: true },
   { key: 'nationalId', label: 'کد ملی', default: false },
-  { key: 'businessType', label: 'نوع فعالیت', default: false },
   { key: 'title', label: 'عنوان', default: true },
-  { key: 'address', label: 'آدرس', default: false },
-  { key: 'plateNumber', label: 'پلاک', default: false },
 ];
 
 const defaultVisibleColumns = columns
@@ -62,7 +58,7 @@ export default function Users() {
 
       if (!Array.isArray(parsed)) return defaultVisibleColumns;
 
-      const validColumns = parsed.filter((key) =>
+      const validColumns = parsed.map(key => key === 'contractNumber' ? 'contractCount' : key).filter((key) =>
         columns.some((column) => column.key === key),
       );
 
@@ -139,7 +135,7 @@ export default function Users() {
           <Input
             value={search}
             onChange={(e) => handleFilterChange(setSearch)(e.target.value)}
-            placeholder="جست‌وجو بر اساس نام، موبایل یا کد ملی..."
+            placeholder="نام، موبایل، کد ملی یا شماره قرارداد"
             className="pr-10"
           />
         </div>
@@ -267,8 +263,14 @@ export default function Users() {
                     {visibleColumnDefinitions.map((column) => {
                       let value = user[column.key];
 
-                      if (column.key === 'contractNumber' && user.contracts?.length) {
-                        value = user.contracts.map(c => c.contractNumber).join('، ');
+                      if (column.key === 'contractCount') {
+                        const count = (user.contracts?.length ?? 0) + (user.contractNumber ? 1 : 0);
+                        value = count ? (
+                          <Link href={`/contracts?owner=${user._id}`}
+                            className="text-primary underline underline-offset-4">
+                            {count.toLocaleString('fa-IR')} قرارداد
+                          </Link>
+                        ) : '—';
                       }
 
                       if (column.key === 'role') {

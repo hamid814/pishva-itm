@@ -29,6 +29,7 @@ export const contractFields = {
   plateNumber: { type: String, trim: true },
   contractStartDate: {
     type: String,
+    set: value => value == null ? value : normalizeDigits(value).trim(),
     validate: [v => !v || isValidJalaliDate(v), 'تاریخ شروع قرارداد معتبر نیست.'],
   },
   waterBranchSize: { type: Number, min: 0, default: 0 },
@@ -43,12 +44,10 @@ export const contractFields = {
 
 const schema = new mongoose.Schema({
   user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, immutable: true },
-  isPrimary: { type: Boolean, required: true, default: false },
   ...contractFields,
 }, { timestamps: true, optimisticConcurrency: true });
 
 schema.index({ contractNumber: 1 }, { unique: true });
 schema.index({ user: 1, contractNumber: 1 });
-schema.index({ user: 1 }, { unique: true, partialFilterExpression: { isPrimary: true } });
 
 export default mongoose.model('Contract', schema);

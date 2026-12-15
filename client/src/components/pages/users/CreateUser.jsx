@@ -1,12 +1,9 @@
+import ContactInfoFields from './ContactInfoFields';
 import RolePicker from './RolePicker';
-import { useState } from 'react';
-import { UserPlus, Save, RotateCcw } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { UserPlus, Save, RotateCcw, Plus, Trash2 } from 'lucide-react';
 
-import * as DatePickerModule from 'react-multi-date-picker';
-
-import persian from 'react-date-object/calendars/persian';
-import persian_fa from 'react-date-object/locales/persian_fa';
-const DatePicker = DatePickerModule.default.default;
+import ContractFields from '../contracts/ContractFields';
 
 import { useStore } from '@/store/store';
 import { useShallow } from 'zustand/react/shallow';
@@ -29,21 +26,17 @@ const initialForm = {
   phoneNumber: '',
   naturalOrLegal: '',
   nationalId: '',
-  businessType: '',
   contactInfoName: '',
   contactInfoPosition: '',
-  address: '',
-  plateNumber: '',
   isActive: 'true',
   roles: [],
   password: '',
-  contractNumber: '',
-  area: '',
-  contractStartDate: '',
 };
 
 export default function CreateUser() {
   const [formData, setFormData] = useState(initialForm);
+  const nextId = useRef(1);
+  const [contracts, setContracts] = useState([{ id: 0, data: {} }]);
   const [success, setSuccess] = useState('');
 
   const { createUser, createUserLoading, createUserError } = useStore(
@@ -65,6 +58,9 @@ export default function CreateUser() {
 
   const handleReset = () => {
     setFormData(initialForm);
+    setContracts([{ id: nextId.current++, data: {} }]);
+    setSuccess('');
+    useStore.getState().clearCreateUserError();
   };
 
   const handleSubmit = async (e) => {
@@ -77,19 +73,16 @@ export default function CreateUser() {
 
       isActive: formData.isActive === 'true',
 
-      contractNumber: formData.contractNumber
-        ? Number(formData.contractNumber)
-        : undefined,
-
-      area: formData.area ? Number(formData.area) : undefined,
-
+      contracts: isContractor ? contracts.map(row => row.data) : [],
     };
 
     try {
       const data = await createUser(payload);
 
-      setSuccess(data.message || 'کاربر با موفقیت ثبت شد.');
-      setFormData(initialForm);
+      handleReset();
+      setSuccess(isContractor
+        ? 'کاربر با ' + contracts.length.toLocaleString('fa-IR') + ' قرارداد ثبت شد.'
+        : data.message);
     } catch {
       // خطا توسط Zustand مدیریت می‌شود.
     }
@@ -128,18 +121,11 @@ export default function CreateUser() {
         </CardHeader>
 
         <CardContent>
-          <form onSubmit={handleSubmit} className="space-y-6">
-            {createUserError && (
-              <div className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
-                {createUserError}
-              </div>
-            )}
-
-            {success && (
-              <div className="rounded-md border border-green-500/30 bg-green-500/10 p-3 text-sm text-green-700">
-                {success}
-              </div>
-            )}
+          <form onSubmit={handleSubmit} onChange={() => {
+            if (success) setSuccess('');
+            if (createUserError) useStore.getState().clearCreateUserError();
+          }}>
+            <fieldset disabled={createUserLoading} className="min-w-0 space-y-6">
             {/* Personal Information */}
             <div className="space-y-4">
               <h3 className="font-semibold text-sm">اطلاعات هویتی</h3>
@@ -229,158 +215,6 @@ export default function CreateUser() {
               </div>
             </div>
 
-            {/* Contractor Information */}
-            {isContractor && (
-              <>
-                <div className="border-t" />
-
-                <div className="space-y-4">
-                  <h3 className="font-semibold text-sm">اطلاعات واحد صنعتی</h3>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div className={fieldClass}>
-                      <Label htmlFor="businessType">نوع فعالیت</Label>
-                      <Input
-                        id="businessType"
-                        name="businessType"
-                        value={formData.businessType}
-                        onChange={handleChange}
-                        placeholder="مثلاً تولید قطعات صنعتی"
-                      />
-                    </div>
-
-                    <div className={fieldClass}>
-                      <Label htmlFor="plateNumber">شماره پلاک</Label>
-                      <Input
-                        id="plateNumber"
-                        name="plateNumber"
-                        value={formData.plateNumber}
-                        onChange={handleChange}
-                      />
-                    </div>
-
-                    <div className={`${fieldClass} md:col-span-2`}>
-                      <Label htmlFor="address">آدرس</Label>
-                      <Input
-                        id="address"
-                        name="address"
-                        value={formData.address}
-                        onChange={handleChange}
-                      />
-                    </div>
-
-                    {isLegal && (
-                      <>
-                        <div className={fieldClass}>
-                          <Label htmlFor="contactInfoName">نام شخص رابط</Label>
-                          <Input
-                            id="contactInfoName"
-                            name="contactInfoName"
-                            value={formData.contactInfoName}
-                            onChange={handleChange}
-                          />
-                        </div>
-
-                        <div className={fieldClass}>
-                          <Label htmlFor="contactInfoPosition">
-                            سمت شخص رابط
-                          </Label>
-                          <Input
-                            id="contactInfoPosition"
-                            name="contactInfoPosition"
-                            value={formData.contactInfoPosition}
-                            onChange={handleChange}
-                            placeholder="مثلاً مدیرعامل"
-                          />
-                        </div>
-                      </>
-                    )}
-
-                    <div className={fieldClass}>
-                      <Label htmlFor="isActive">وضعیت فعالیت</Label>
-                      <select
-                        id="isActive"
-                        name="isActive"
-                        value={formData.isActive}
-                        onChange={handleChange}
-                        className={selectClass}
-                      >
-                        <option value="true">فعال</option>
-                        <option value="false">غیرفعال</option>
-                      </select>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="border-t" />
-
-                {/* Contract Information */}
-                <div className="space-y-4">
-                  <h3 className="font-semibold text-sm">اطلاعات قرارداد</h3>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div className={fieldClass}>
-                      <Label htmlFor="contractNumber">شماره قرارداد *</Label>
-                      <Input
-                        id="contractNumber"
-                        name="contractNumber"
-                        type="number"
-                        min="1"
-                        max={Number.MAX_SAFE_INTEGER}
-                        step="1"
-                        value={formData.contractNumber}
-                        onChange={handleChange}
-                        required
-                      />
-                    </div>
-
-                    <div className={fieldClass}>
-                      <Label htmlFor="area">مساحت (متر مربع) *</Label>
-                      <Input
-                        id="area"
-                        name="area"
-                        min="0.01"
-                        step="any"
-                        type="number"
-                        value={formData.area}
-                        onChange={handleChange}
-                        required
-                      />
-                    </div>
-
-                    <div className={fieldClass}>
-                      <Label htmlFor="contractStartDate">
-                        تاریخ شروع قرارداد
-                      </Label>
-
-                      <DatePicker
-                        value={formData.contractStartDate}
-                        onChange={(date) => {
-                          setFormData((prev) => ({
-                            ...prev,
-                            contractStartDate: date
-                              ? date
-                                  .convert(persian, persian_fa)
-                                  .format('YYYY-MM-DD')
-                                  .replace(/[۰-۹]/g, (digit) =>
-                                    String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)),
-                                  )
-                              : '',
-                          }));
-                        }}
-                        calendar={persian}
-                        locale={persian_fa}
-                        format="YYYY-MM-DD"
-                        calendarPosition="bottom-right"
-                        inputClass="h-9 w-full rounded-lg border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        placeholder="انتخاب تاریخ شروع قرارداد"
-                      />
-                    </div>
-                  </div>
-                </div>
-              </>
-            )}
-
             <div className="border-t" />
 
             {/* Account Information */}
@@ -407,8 +241,84 @@ export default function CreateUser() {
               </div>
             </div>
 
+            {isLegal && isContractor && (
+              <ContactInfoFields value={formData} onChange={handleChange} />
+            )}
+
+            {/* Contractor Information */}
+            {isContractor && (
+              <>
+                <div className="border-t" />
+
+                <div className="space-y-4">
+                  <h3 className="font-semibold text-sm">اطلاعات پیمانکار</h3>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className={fieldClass}>
+                      <Label htmlFor="isActive">وضعیت فعالیت</Label>
+                      <select
+                        id="isActive"
+                        name="isActive"
+                        value={formData.isActive}
+                        onChange={handleChange}
+                        className={selectClass}
+                      >
+                        <option value="true">فعال</option>
+                        <option value="false">غیرفعال</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="border-t" />
+
+                <section className="space-y-4" aria-label="قراردادهای پیمانکار">
+                  {contracts.map(({ id, data }, index) => (
+                    <div key={id} className="space-y-4 rounded-xl border bg-muted/20 p-4">
+                      <div className="flex items-center justify-between">
+                        <h3 className="text-sm font-semibold">قرارداد {(index + 1).toLocaleString('fa-IR')}</h3>
+                        {contracts.length > 1 && (
+                          <Button type="button" variant="ghost" size="sm"
+                            className="text-destructive" aria-label={'حذف قرارداد ' + (index + 1)}
+                            onClick={() => {
+                              setContracts(rows => rows.filter(row => row.id !== id));
+                              useStore.getState().clearCreateUserError();
+                            }}>
+                            <Trash2 size={16} /> حذف
+                          </Button>
+                        )}
+                      </div>
+                      <ContractFields value={data} onChange={update =>
+                        setContracts(rows => rows.map(row =>
+                          row.id === id ? { ...row, data: update(row.data) } : row
+                        ))
+                      } />
+                    </div>
+                  ))}
+                  <Button type="button" variant="outline" className="w-full border-dashed"
+                    onClick={() => {
+                      const row = { id: nextId.current++, data: {} };
+                      setContracts(rows => [...rows, row]);
+                    }}>
+                    <Plus size={16} /> افزودن قرارداد
+                  </Button>
+                </section>
+              </>
+            )}
+
+            {createUserError && (
+              <div role="alert" className="rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+                {createUserError}
+              </div>
+            )}
+
+            {success && (
+              <div role="status" className="rounded-md border border-green-500/30 bg-green-500/10 p-3 text-sm text-green-700">
+                {success}
+              </div>
+            )}
             {/* Actions */}
-            <div className="flex items-center gap-2 justify-end mt-30">
+            <div className="flex items-center gap-2 justify-end border-t pt-5">
               <Button type="button" variant="outline" onClick={handleReset}>
                 <RotateCcw size={16} />
                 پاک کردن فرم
@@ -419,6 +329,7 @@ export default function CreateUser() {
                 {createUserLoading ? 'در حال ثبت...' : 'ثبت کاربر'}
               </Button>
             </div>
+            </fieldset>
           </form>
         </CardContent>
       </Card>

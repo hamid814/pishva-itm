@@ -10,6 +10,7 @@ import Login from '@/components/pages/auth/Login.jsx';
 
 import Dashboard from './components/pages/Dashboard';
 import Users from './components/pages/users/Users';
+import Contracts from './components/pages/contracts/Contracts';
 import CreateUser from './components/pages/users/CreateUser.jsx';
 import Finance from './components/pages/Finance';
 import Settings from './components/pages/Settings';
@@ -39,6 +40,7 @@ export default function App() {
                     <Route path="/" component={Dashboard} />
                     <Route path="/users/new" component={CreateUser} />
                     <Route path="/users" component={Users} />
+                    <Route path="/contracts" component={Contracts} />
                     <Route path="/finance" component={Finance} />
                     <Route path="/settings" component={Settings} />
 

@@ -1,0 +1,45 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { updateContract } from '../src/controllers/contractController.js';
+import Contract from '../src/models/Contract.js';
+import User from '../src/models/User.js';
+import { defaultRoles } from '../src/rbac.js';
+
+const catalog = defaultRoles.map((role, i) => ({ ...role, _id: String(i), isActive: true }));
+const req = body => ({
+  params: { number: '۱۰۱' }, body, roleCatalog: catalog,
+  actorRoles: catalog.filter(r => r.code === 'admin'),
+});
+const response = () => ({
+  code: 200,
+  status(code) { this.code = code; return this; },
+  json(body) { this.body = body; },
+});
+
+test('contract editor rejects account, ownership, number and financial changes', async () => {
+  for (const body of [{ role: 'admin' }, { name: 'Test' }, { user: 'other' },
+    { contractNumber: 102 }, { calculatedChargeDebt: 0 }, { area: true }]) {
+    const res = response();
+    await updateContract(req(body), res);
+    assert.equal(res.code, 400);
+  }
+});
+
+test('contract updates are scoped to the owner permissions and normalize Jalali dates', async t => {
+  const owner = new User({ role: 'contractor' });
+  const contract = new Contract({ user: owner._id, contractNumber: 101, area: 10 });
+  t.mock.method(Contract, 'findOne', async query => {
+    assert.equal(query.contractNumber, 101);
+    return contract;
+  });
+  t.mock.method(User, 'findById', async () => owner);
+  const save = t.mock.method(contract, 'save', async () => contract.validate());
+  const res = response();
+  await updateContract(req({ contractStartDate: '۱۴۰۴-۰۱-۰۲' }), res);
+  assert.equal(res.code, 200);
+  assert.equal(contract.contractStartDate, '1404-01-02');
+  owner.role = 'employee';
+  await updateContract(req({ area: 123 }), res);
+  assert.equal(res.code, 403);
+  assert.equal(save.mock.callCount(), 1);
+});

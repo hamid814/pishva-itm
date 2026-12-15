@@ -58,6 +58,8 @@ const userSlice = (set) => ({
     }
   },
 
+  clearCreateUserError: () => set({ createUserError: null }),
+
   createUser: async (userData) => {
     set({
       createUserLoading: true,

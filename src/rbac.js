@@ -31,9 +31,14 @@ export const defaultRoles = [
 
 // Expects populated role documents. Missing or disabled roles grant nothing.
 export function hasPermission(roles, permission) {
-  return Object.values(permissions).includes(permission) &&
-    Array.isArray(roles) && roles.some((role) =>
-      role?.isActive === true && Array.isArray(role.permissions) &&
-      role.permissions.includes(permission)
-    );
+  return (
+    Object.values(permissions).includes(permission) &&
+    Array.isArray(roles) &&
+    roles.some(
+      (role) =>
+        role?.isActive === true &&
+        Array.isArray(role.permissions) &&
+        role.permissions.includes(permission),
+    )
+  );
 }

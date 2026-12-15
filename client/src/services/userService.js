@@ -2,7 +2,7 @@ import api from '@/lib/api';
 
 const userService = {
   // دریافت لیست کاربران
-  getUsers: (params = {}) => {
+  getUsers: (params = {}, signal) => {
     const cleanParams = Object.fromEntries(
       Object.entries(params).filter(
         ([, value]) => value !== '' && value !== null && value !== undefined,
@@ -13,6 +13,7 @@ const userService = {
 
     return api(`/users${query ? `?${query}` : ''}`, {
       method: 'GET',
+      signal,
       cache: 'no-store',
     });
   },

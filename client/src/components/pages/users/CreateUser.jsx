@@ -1,9 +1,9 @@
 import ContactInfoFields from './ContactInfoFields';
 import RolePicker from './RolePicker';
-import { useRef, useState } from 'react';
-import { UserPlus, Save, RotateCcw, Plus, Trash2 } from 'lucide-react';
+import { useState } from 'react';
+import { UserPlus, Save, RotateCcw, Eye, EyeOff } from 'lucide-react';
 
-import ContractFields from '../contracts/ContractFields';
+import InitialContracts from '../contracts/InitialContracts';
 
 import { useStore } from '@/store/store';
 import { useShallow } from 'zustand/react/shallow';
@@ -26,8 +26,7 @@ const initialForm = {
   phoneNumber: '',
   naturalOrLegal: '',
   nationalId: '',
-  contactInfoName: '',
-  contactInfoPosition: '',
+  contactInfo: [{}],
   isActive: 'true',
   roles: [],
   password: '',
@@ -35,7 +34,7 @@ const initialForm = {
 
 export default function CreateUser() {
   const [formData, setFormData] = useState(initialForm);
-  const nextId = useRef(1);
+  const [showPassword, setShowPassword] = useState(false);
   const [contracts, setContracts] = useState([{ id: 0, data: {} }]);
   const [success, setSuccess] = useState('');
 
@@ -53,12 +52,14 @@ export default function CreateUser() {
     setFormData((prev) => ({
       ...prev,
       [name]: value,
+      ...(name === 'naturalOrLegal' && { title: value === 'legal' ? 'شرکت' : '' }),
     }));
   };
 
   const handleReset = () => {
+    setShowPassword(false);
     setFormData(initialForm);
-    setContracts([{ id: nextId.current++, data: {} }]);
+    setContracts([{ id: 0, data: {} }]);
     setSuccess('');
     useStore.getState().clearCreateUserError();
   };
@@ -90,6 +91,9 @@ export default function CreateUser() {
 
   const isContractor = formData.roles.includes('contractor');
   const isLegal = formData.naturalOrLegal === 'legal';
+
+  const nameLabel = isLegal ? 'نام شرکت' : 'نام و نام خانوادگی';
+  const idLabel = isLegal ? 'شناسه ملی' : 'کد ملی';
 
   const fieldClass = 'flex flex-col gap-2';
 
@@ -132,13 +136,29 @@ export default function CreateUser() {
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className={fieldClass}>
-                  <Label htmlFor="name">نام و نام خانوادگی *</Label>
+                  <Label htmlFor="naturalOrLegal">نوع شخص *</Label>
+                  <select
+                    id="naturalOrLegal"
+                    name="naturalOrLegal"
+                    value={formData.naturalOrLegal}
+                    onChange={handleChange}
+                    className={selectClass}
+                    required
+                  >
+                    <option value="">انتخاب کنید</option>
+                    <option value="natural">حقیقی</option>
+                    <option value="legal">حقوقی</option>
+                  </select>
+                </div>
+
+                <div className={fieldClass}>
+                  <Label htmlFor="name">{nameLabel} *</Label>
                   <Input
                     id="name"
                     name="name"
                     value={formData.name}
                     onChange={handleChange}
-                    placeholder="نام و نام خانوادگی"
+                    placeholder={nameLabel}
                     required
                   />
                 </div>
@@ -160,14 +180,20 @@ export default function CreateUser() {
                     id="title"
                     name="title"
                     value={formData.title}
+                    disabled={formData.naturalOrLegal !== 'natural'}
                     onChange={handleChange}
                     className={selectClass}
                     required
                   >
-                    <option value="">انتخاب کنید</option>
-                    <option value="آقای">آقای</option>
-                    <option value="خانم">خانم</option>
-                    <option value="شرکت">شرکت</option>
+                    {isLegal ? (
+                      <option value="شرکت">شرکت</option>
+                    ) : (
+                      <>
+                        <option value="">انتخاب کنید</option>
+                        <option value="آقای">آقای</option>
+                        <option value="خانم">خانم</option>
+                      </>
+                    )}
                   </select>
                 </div>
 
@@ -186,29 +212,13 @@ export default function CreateUser() {
                 </div>
 
                 <div className={fieldClass}>
-                  <Label htmlFor="naturalOrLegal">نوع شخص *</Label>
-                  <select
-                    id="naturalOrLegal"
-                    name="naturalOrLegal"
-                    value={formData.naturalOrLegal}
-                    onChange={handleChange}
-                    className={selectClass}
-                    required
-                  >
-                    <option value="">انتخاب کنید</option>
-                    <option value="natural">حقیقی</option>
-                    <option value="legal">حقوقی</option>
-                  </select>
-                </div>
-
-                <div className={fieldClass}>
-                  <Label htmlFor="nationalId">کد ملی / شناسه ملی *</Label>
+                  <Label htmlFor="nationalId">{idLabel} *</Label>
                   <Input
                     id="nationalId"
                     name="nationalId"
                     value={formData.nationalId}
                     onChange={handleChange}
-                    placeholder="کد ملی یا شناسه ملی"
+                    placeholder={idLabel}
                     required
                   />
                 </div>
@@ -228,21 +238,32 @@ export default function CreateUser() {
 
                 <div className={fieldClass}>
                   <Label htmlFor="password">رمز عبور اولیه *</Label>
-                  <Input
-                    id="password"
-                    name="password"
-                    type="password"
-                    value={formData.password}
-                    onChange={handleChange}
-                    placeholder="رمز عبور"
-                    required
-                  />
+                  <div className="relative">
+                    <Input
+                      id="password"
+                      name="password"
+                      type={showPassword ? 'text' : 'password'}
+                      className="pl-10"
+                      value={formData.password}
+                      onChange={handleChange}
+                      placeholder="رمز عبور"
+                      required
+                    />
+                    <button
+                      type="button"
+                      className="absolute inset-y-0 left-0 flex w-10 items-center justify-center rounded-md text-muted-foreground hover:text-foreground"
+                      aria-label={showPassword ? 'مخفی کردن رمز عبور' : 'نمایش رمز عبور'}
+                      onClick={() => setShowPassword(visible => !visible)}
+                    >
+                      {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
 
             {isLegal && isContractor && (
-              <ContactInfoFields value={formData} onChange={handleChange} />
+              <ContactInfoFields value={formData.contactInfo} onChange={contactInfo => setFormData(prev => ({ ...prev, contactInfo }))} />
             )}
 
             {/* Contractor Information */}
@@ -272,37 +293,11 @@ export default function CreateUser() {
 
                 <div className="border-t" />
 
-                <section className="space-y-4" aria-label="قراردادهای پیمانکار">
-                  {contracts.map(({ id, data }, index) => (
-                    <div key={id} className="space-y-4 rounded-xl border bg-muted/20 p-4">
-                      <div className="flex items-center justify-between">
-                        <h3 className="text-sm font-semibold">قرارداد {(index + 1).toLocaleString('fa-IR')}</h3>
-                        {contracts.length > 1 && (
-                          <Button type="button" variant="ghost" size="sm"
-                            className="text-destructive" aria-label={'حذف قرارداد ' + (index + 1)}
-                            onClick={() => {
-                              setContracts(rows => rows.filter(row => row.id !== id));
-                              useStore.getState().clearCreateUserError();
-                            }}>
-                            <Trash2 size={16} /> حذف
-                          </Button>
-                        )}
-                      </div>
-                      <ContractFields value={data} onChange={update =>
-                        setContracts(rows => rows.map(row =>
-                          row.id === id ? { ...row, data: update(row.data) } : row
-                        ))
-                      } />
-                    </div>
-                  ))}
-                  <Button type="button" variant="outline" className="w-full border-dashed"
-                    onClick={() => {
-                      const row = { id: nextId.current++, data: {} };
-                      setContracts(rows => [...rows, row]);
-                    }}>
-                    <Plus size={16} /> افزودن قرارداد
-                  </Button>
-                </section>
+                <InitialContracts
+                  contracts={contracts}
+                  setContracts={setContracts}
+                  onRemove={() => useStore.getState().clearCreateUserError()}
+                />
               </>
             )}
 

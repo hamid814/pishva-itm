@@ -51,11 +51,7 @@ export async function createAccount(data, input) {
   return { user, contracts: contracts.map(c => c.toObject()) };
 }
 
-export function saveWithFirstContract(user, contract) {
-  return saveInitialContracts(user, [contract]);
-}
-
-async function saveInitialContracts(user, contracts) {
+export async function saveInitialContracts(user, contracts) {
   await user.validate();
   for (const contract of contracts) await contract.validate();
   const numbers = contracts.map(contract => contract.contractNumber);

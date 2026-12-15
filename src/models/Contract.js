@@ -10,6 +10,14 @@ export function parseContractNumber(value) {
     ? number : null;
 }
 
+export function parseArea(value) {
+  if (!['string', 'number'].includes(typeof value)) return null;
+  const text = normalizeDigits(value).trim().replace('٫', '.').replaceAll('٬', ',');
+  if (!/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d{0,2})?$/.test(text)) return null;
+  const area = Number(text.replaceAll(',', ''));
+  return Number.isFinite(area) && area >= 0.01 ? area : null;
+}
+
 const debt = () => ({
   type: Number, default: 0,
   validate: [Number.isSafeInteger, 'مبلغ باید عدد صحیح به ریال باشد.'],
@@ -21,7 +29,8 @@ export const contractFields = {
     required: [true, 'شماره قرارداد باید عدد صحیح مثبت باشد.'],
   },
   area: {
-    type: Number, required: true, min: 0.01,
+    type: Number, set: parseArea, min: 0.01,
+    required: [true, 'مساحت باید حداقل ۰٫۰۱ متر مربع و حداکثر دو رقم اعشار داشته باشد.'],
     validate: [Number.isFinite, 'مساحت معتبر نیست.'],
   },
   businessType: { type: String, trim: true },

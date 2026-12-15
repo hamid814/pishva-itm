@@ -8,9 +8,12 @@ import { Input } from '@/components/ui/input';
 import {
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog';
+import ContractFilters from './ContractFilters';
+import OwnerPicker from './OwnerPicker';
 import ContractFields from './ContractFields';
 
 function ContractDialog({ row, editing, close, saved }) {
+  const [selected, setSelected] = useState(row?.owner);
   const [values, setValues] = useState(editing ? row : {});
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -23,7 +26,7 @@ function ContractDialog({ row, editing, close, saved }) {
     setError('');
     try {
       if (editing) await service.update(row.contractNumber, data);
-      else await service.create(row.owner.id, { ...data, contractNumber });
+      else await service.create(selected.id, { ...data, contractNumber });
       saved(editing ? row.contractNumber : contractNumber);
     } catch (err) {
       setError(err.message);
@@ -36,29 +39,85 @@ function ContractDialog({ row, editing, close, saved }) {
     <Dialog open onOpenChange={open => { if (!open && !busy) close(); }}>
       <DialogContent dir="rtl" className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>{editing ? 'ویرایش قرارداد' : 'افزودن قرارداد'}</DialogTitle>
-          <DialogDescription>مالک قرارداد ـ {row.owner.name}</DialogDescription>
+          <DialogTitle>{editing ? 'ویرایش قرارداد' : 'ایجاد قرارداد'}</DialogTitle>
+          <DialogDescription>
+            {selected ? 'مالک قرارداد ـ ' + selected.name : 'مالک قرارداد را از میان پیمانکارها انتخاب کنید.'}
+            {selected?.phoneNumber && <bdi className="ms-2">{selected.phoneNumber}</bdi>}
+          </DialogDescription>
         </DialogHeader>
-        <form className="space-y-6" onSubmit={submit}>
-          <ContractFields value={values} onChange={setValues} editing={editing} />
-          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-          <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" onClick={close} disabled={busy}>انصراف</Button>
-            <Button type="submit" disabled={busy}>{busy ? 'در حال ذخیره…' : 'ذخیره قرارداد'}</Button>
-          </div>
-        </form>
+        {!row && selected && (
+          <Button type="button" size="sm" variant="outline" className="w-fit" disabled={busy}
+            onClick={() => { setSelected(null); setError(''); }}>
+            تغییر مالک
+          </Button>
+        )}
+        {!selected ? <OwnerPicker select={setSelected} /> : (
+          <form className="space-y-6" onSubmit={submit}>
+            <ContractFields value={values} onChange={setValues} editing={editing} />
+            {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="outline" onClick={close} disabled={busy}>انصراف</Button>
+              <Button type="submit" disabled={busy}>{busy ? 'در حال ذخیره…' : 'ذخیره قرارداد'}</Button>
+            </div>
+          </form>
+        )}
       </DialogContent>
     </Dialog>
   );
 }
 
-function ContractList({ owner }) {
+const columns = [
+  { key: 'contractNumber', label: 'شماره قرارداد', className: 'font-medium' },
+  { key: 'owner', label: 'مالک', render: row => row.owner.name },
+  { key: 'area', label: 'مساحت (متر مربع)', render: row =>
+    row.area?.toLocaleString('fa-IR', { maximumFractionDigits: 10 }) },
+  { key: 'businessType', label: 'نوع فعالیت' },
+  { key: 'contractStartDate', label: 'تاریخ شروع', dir: 'ltr' },
+  { key: 'plateNumber', label: 'پلاک' },
+  { key: 'address', label: 'آدرس', className: 'max-w-60 whitespace-normal' },
+];
+
+function loadColumns(storageKey) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(storageKey));
+    if (Array.isArray(saved)) {
+      const valid = columns.filter(column => saved.includes(column.key));
+      if (valid.length) return valid;
+    }
+  } catch {
+    // Invalid settings or unavailable browser storage.
+  }
+  return columns;
+}
+
+function ContractList({ owner, accountId }) {
+  const storageKey = 'contracts-visible-columns:' + accountId;
+  const [visible, setVisible] = useState(() => loadColumns(storageKey));
+
+  function changeColumns(next) {
+    setVisible(next);
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(next.map(column => column.key)));
+    } catch {
+      // Keep the selection for this view when storage is disabled.
+    }
+  }
+
+  const canCreate = useStore(state => {
+    const permissions = state.user.permissions;
+    return (permissions.includes('users.create') || permissions.includes('contractors.create')) &&
+      (permissions.includes('users.update') || permissions.includes('contractors.update'));
+  });
+  const [filters, setFilters] = useState({});
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const filterCount = ['naturalOrLegal', 'isActive', 'contractCount'].filter(key => filters[key]).length +
+    Number(!!(filters.minArea || filters.maxArea));
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [dialog, setDialog] = useState(null);
   const [revision, refresh] = useState(0);
   const [result, setResult] = useState(null);
-  const query = new URLSearchParams({ page, owner, search: search.trim() }).toString();
+  const query = new URLSearchParams({ ...filters, page, owner, search: search.trim() }).toString();
   const key = query + ':' + revision;
   const current = result?.key === key ? result : null;
 
@@ -76,6 +135,7 @@ function ContractList({ owner }) {
   }, [key, query]);
 
   const rows = current?.contracts ?? [];
+  const scopedRow = owner ? rows.find(row => row.canAdd) : undefined;
   const pages = current?.pagination?.totalPages ?? 0;
   return (
     <div className="space-y-5">
@@ -86,36 +146,80 @@ function ContractList({ owner }) {
             {owner ? 'قراردادهای مالک انتخاب‌شده' : 'اولین قرارداد هنگام ثبت نقش پیمانکار ایجاد می‌شود.'}
           </p>
         </div>
-        <Link className="text-sm text-primary underline" href={owner ? '/contracts' : '/users'}>
-          {owner ? 'همه قراردادها' : 'مدیریت کاربران'}
-        </Link>
+        <div className="flex items-center gap-3">
+          {canCreate && (!owner || scopedRow) && (
+            <Button onClick={() => setDialog({ row: scopedRow, editing: false })}>
+              <Plus size={16} /> ایجاد قرارداد
+            </Button>
+          )}
+          <Link className="text-sm text-primary underline" href={owner ? '/contracts' : '/users'}>
+            {owner ? 'همه قراردادها' : 'مدیریت کاربران'}
+          </Link>
+        </div>
       </header>
-      <div className="relative">
-        <Search className="absolute right-3 top-2.5 size-4 text-muted-foreground" />
-        <Input className="pr-10" type="search" aria-label="جست‌وجوی قرارداد"
-          placeholder="شماره قرارداد، نام مالک، موبایل یا شناسه ملی" value={search}
-          onChange={event => { setSearch(event.target.value); setPage(1); }} />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="relative min-w-48 flex-1">
+          <Search className="absolute right-3 top-2.5 size-4 text-muted-foreground" />
+          <Input className="pr-10" type="search" aria-label="جست‌وجوی قرارداد"
+            placeholder="شماره قرارداد، نام مالک، موبایل یا شناسه ملی" value={search}
+            onChange={event => { setSearch(event.target.value); setPage(1); }} />
+        </div>
+        <Button variant="outline" aria-expanded={filtersOpen} aria-controls="contract-filters"
+          onClick={() => setFiltersOpen(open => !open)}>
+          فیلترها{filterCount > 0 && ' (' + filterCount.toLocaleString('fa-IR') + ')'}
+        </Button>
+        <details className="relative ms-auto">
+          <summary className="flex h-10 cursor-pointer list-none items-center gap-2 rounded-md border px-4 text-sm">
+            انتخاب ستون‌ها
+            <span className="text-muted-foreground">({visible.length.toLocaleString('fa-IR')})</span>
+          </summary>
+          <div className="absolute left-0 top-full z-50 mt-2 w-56 space-y-3 rounded-md border bg-background p-3 shadow-lg">
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-medium">ستون‌های قابل نمایش</span>
+              <button type="button" className="text-xs text-primary" onClick={() => changeColumns(columns)}>
+                بازنشانی
+              </button>
+            </div>
+            {columns.map(column => (
+              <label key={column.key} className="flex cursor-pointer items-center gap-2 text-sm">
+                <input type="checkbox" checked={visible.includes(column)}
+                  disabled={visible.length === 1 && visible.includes(column)}
+                  onChange={() => changeColumns(columns.filter(item =>
+                    item === column ? !visible.includes(item) : visible.includes(item)
+                  ))} />
+                {column.label}
+              </label>
+            ))}
+          </div>
+        </details>
       </div>
+      {filtersOpen && (
+        <ContractFilters filters={filters} apply={next => {
+          setFilters(next);
+          setPage(1);
+          setFiltersOpen(false);
+        }} />
+      )}
       <div className="overflow-x-auto rounded-xl border bg-card">
         <table className="w-full whitespace-nowrap text-right text-sm">
           <thead className="bg-muted/50">
-            <tr>{['شماره قرارداد', 'مالک', 'مساحت (متر مربع)', 'نوع فعالیت', 'تاریخ شروع', 'پلاک', 'آدرس', 'عملیات']
-              .map(title => <th className="p-3" key={title}>{title}</th>)}</tr>
+            <tr>
+              {visible.map(column => <th className="p-3" key={column.key}>{column.label}</th>)}
+              <th className="p-3">عملیات</th>
+            </tr>
           </thead>
           <tbody>
-            {!rows.length && <tr><td colSpan={8} className="p-8 text-center">
+            {!rows.length && <tr><td colSpan={visible.length + 1} className="p-8 text-center">
               {!current ? 'در حال دریافت قراردادها…' : current.error || 'قراردادی پیدا نشد.'}
               {current?.error && <Button variant="outline" onClick={() => refresh(n => n + 1)}>تلاش مجدد</Button>}
             </td></tr>}
             {rows.map(row => (
               <tr key={row.contractNumber} className="border-t hover:bg-muted/30">
-                <td className="p-3 font-medium">{row.contractNumber}</td>
-                <td className="p-3">{row.owner.name}</td>
-                <td className="p-3">{row.area?.toLocaleString('fa-IR', { maximumFractionDigits: 10 })}</td>
-                <td className="p-3">{row.businessType || '—'}</td>
-                <td className="p-3" dir="ltr">{row.contractStartDate || '—'}</td>
-                <td className="p-3">{row.plateNumber || '—'}</td>
-                <td className="max-w-60 whitespace-normal p-3">{row.address || '—'}</td>
+                {visible.map(column => (
+                  <td key={column.key} dir={column.dir} className={'p-3 ' + (column.className ?? '')}>
+                    {column.render ? column.render(row) : row[column.key] || '—'}
+                  </td>
+                ))}
                 <td className="p-3">
                   {row.canEdit && <Button variant="ghost" size="sm" onClick={() => setDialog({ row, editing: true })}>
                     <Pencil size={15} /> ویرایش
@@ -136,7 +240,7 @@ function ContractList({ owner }) {
         <Button variant="outline" disabled={page >= pages} onClick={() => setPage(page + 1)}>بعدی</Button>
       </footer>
       {dialog && <ContractDialog {...dialog} close={() => setDialog(null)} saved={number => {
-        if (!dialog.editing) { setSearch(String(number)); setPage(1); }
+        if (!dialog.editing) { setFilters({}); setFiltersOpen(false); setSearch(String(number)); setPage(1); }
         refresh(n => n + 1);
         setDialog(null);
       }} />}
@@ -146,7 +250,7 @@ function ContractList({ owner }) {
 
 export default function Contracts() {
   const owner = new URLSearchParams(useSearch()).get('owner') ?? '';
-  const allowed = useStore(state => state.user?.permissions?.includes('users.read'));
-  if (!allowed) return <p role="alert">مجوز مشاهده قراردادها را ندارید.</p>;
-  return <ContractList key={owner} owner={owner} />;
+  const account = useStore(state => state.user);
+  if (!account?.permissions?.includes('users.read')) return <p role="alert">مجوز مشاهده قراردادها را ندارید.</p>;
+  return <ContractList key={account.id + ':' + owner} accountId={account.id} owner={owner} />;
 }

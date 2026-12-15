@@ -99,14 +99,20 @@ const UserSchema = new mongoose.Schema({
   },
 
   contactInfo: {
-    name: {
-      type: String,
-      trim: true,
-    },
-    position: {
-      type: String,
-      trim: true,
-    },
+    type: [{
+      _id: false,
+      name: { type: String, trim: true },
+      position: { type: String, trim: true },
+      phoneNumber: {
+        type: String,
+        set: value => normalizePhoneNumber(value) || value,
+        validate: {
+          validator: value => !value || /^09\d{9}$/.test(value),
+          message: 'شماره موبایل رابط معتبر نیست.',
+        },
+      },
+    }],
+    default: undefined,
   },
 
   isActive: {

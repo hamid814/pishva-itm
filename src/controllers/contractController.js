@@ -1,15 +1,32 @@
 import mongoose from 'mongoose';
-import Contract, { parseContractNumber } from '../models/Contract.js';
+import Contract, { parseArea, parseContractNumber } from '../models/Contract.js';
 import User from '../models/User.js';
 import { canManage } from '../utils/userRoles.js';
 import { normalizeDigits } from '../utils/normalize.js';
 
 const editable = ['area', 'address', 'plateNumber', 'businessType', 'contractStartDate'];
 const fields = Object.fromEntries(['contractNumber', ...editable].map(key => [key, 1]));
-const ownerFields = { name: 1, role: 1, roles: 1, phoneNumber: 1, nationalId: 1 };
+const ownerFields = { naturalOrLegal: 1, isActive: 1, name: 1, role: 1, roles: 1, phoneNumber: 1, nationalId: 1 };
+
+export async function checkContractNumber(req, res) {
+  const contractNumber = parseContractNumber(req.params.number);
+  if (!contractNumber) return res.status(400).json({ message: 'شماره قرارداد معتبر نیست.' });
+  const existing = await Contract.exists({ contractNumber }) ||
+    await User.collection.findOne({ contractNumber }, { projection: { _id: 1 } });
+  return res.json({ available: !existing });
+}
 
 export async function listContracts(req, res) {
-  const { owner, search = '' } = req.query;
+  const { owner, search = '', naturalOrLegal = '', isActive = '', contractCount = '',
+    minArea = '', maxArea = '' } = req.query;
+  const min = minArea === '' ? undefined : parseArea(minArea);
+  const max = maxArea === '' ? undefined : parseArea(maxArea);
+  if (!['', 'natural', 'legal'].includes(naturalOrLegal) ||
+      !['', 'true', 'false'].includes(isActive) ||
+      !['', 'single', 'multiple'].includes(contractCount) ||
+      min === null || max === null || (min !== undefined && max !== undefined && min > max)) {
+    return res.status(400).json({ message: 'فیلترهای مالک یا بازه مساحت معتبر نیستند.' });
+  }
   const page = Number(req.query.page ?? 1);
   const limit = 10;
   if (!Number.isSafeInteger(page) || page < 1 || typeof search !== 'string' ||
@@ -32,10 +49,33 @@ export async function listContracts(req, res) {
       { $project: {
         ...fields, embedded: { $literal: true },
         owner: { _id: '$_id', name: '$name', role: '$role', roles: '$roles',
+          naturalOrLegal: '$naturalOrLegal', isActive: '$isActive',
           phoneNumber: '$phoneNumber', nationalId: '$nationalId' },
       } },
     ] } },
   ];
+  const filters = {};
+  if (naturalOrLegal) filters['owner.naturalOrLegal'] = naturalOrLegal;
+  if (isActive) filters['owner.isActive'] = isActive === 'true';
+  if (Object.keys(filters).length) pipeline.push({ $match: filters });
+
+  // Count every contract of the owner before narrowing the rows by area or search.
+  if (contractCount) {
+    pipeline.push(
+      { $setWindowFields: {
+        partitionBy: '$owner._id',
+        output: { ownerTotal: { $count: {} } },
+      } },
+      { $match: { ownerTotal: contractCount === 'single' ? 1 : { $gt: 1 } } },
+      { $unset: 'ownerTotal' },
+    );
+  }
+  if (min !== undefined || max !== undefined) {
+    const area = {};
+    if (min !== undefined) area.$gte = min;
+    if (max !== undefined) area.$lte = max;
+    pipeline.push({ $match: { area } });
+  }
   if (term) {
     const literal = new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
       .replace(/\d/g, d => '[' + d + '۰۱۲۳۴۵۶۷۸۹'[d] + '٠١٢٣٤٥٦٧٨٩'[d] + ']'), 'i');
@@ -68,7 +108,7 @@ export async function updateContract(req, res) {
     return res.status(400).json({ message: 'فقط مشخصات قابل ویرایش قرارداد را ارسال کنید.' });
   }
   if (Object.entries(changes).some(([field, value]) => field === 'area'
-    ? !['number', 'string'].includes(typeof value) || !Number.isFinite(Number(value)) || Number(value) < 0.01
+    ? parseArea(value) === null
     : typeof value !== 'string')) {
     return res.status(400).json({ message: 'مشخصات قرارداد معتبر نیست.' });
   }

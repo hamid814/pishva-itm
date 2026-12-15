@@ -166,13 +166,13 @@ const buildContractor = (index) => {
     businessType: pick(businessTypes, index),
 
     contactInfo: isLegal
-      ? {
+      ? [{
           name: makeName(index + 50),
           position: pick(
             ['مدیرعامل', 'رئیس هیئت‌مدیره', 'نماینده قانونی', 'مدیر کارخانه'],
             index,
           ),
-        }
+        }]
       : undefined,
 
     contractNumber,

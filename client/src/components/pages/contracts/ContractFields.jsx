@@ -1,3 +1,5 @@
+import AreaField from './AreaField';
+import ContractNumberField from './ContractNumberField';
 import { useId } from 'react';
 import * as picker from 'react-multi-date-picker';
 import persian from 'react-date-object/calendars/persian';
@@ -7,7 +9,7 @@ import { Label } from '@/components/ui/label';
 
 const DatePicker = picker.default.default ?? picker.default;
 
-export default function ContractFields({ value, onChange, editing = false }) {
+export default function ContractFields({ value, onChange, editing = false, duplicate = false }) {
   const prefix = useId();
   const set = (key, next) => onChange(prev => ({ ...prev, [key]: next }));
   const field = (key, label, props = {}) => (
@@ -19,10 +21,11 @@ export default function ContractFields({ value, onChange, editing = false }) {
   );
   return (
     <fieldset className="grid gap-4 sm:grid-cols-2">
-      {field('contractNumber', editing ? 'شماره قرارداد (ثابت)' : 'شماره قرارداد *', {
-        type: 'number', min: 1, max: Number.MAX_SAFE_INTEGER, step: 1, required: true, readOnly: editing,
-      })}
-      {field('area', 'مساحت (متر مربع) *', { type: 'number', min: 0.01, step: 'any', required: true })}
+      <ContractNumberField
+        id={prefix + 'contractNumber'} value={value.contractNumber ?? ''}
+        editing={editing} duplicate={duplicate} onChange={number => set('contractNumber', number)}
+      />
+      <AreaField id={prefix + 'area'} value={value.area ?? ''} onChange={area => set('area', area)} />
       {field('businessType', 'نوع فعالیت')}
       {field('plateNumber', 'شماره پلاک')}
       {field('address', 'آدرس واحد صنعتی')}

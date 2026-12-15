@@ -1,6 +1,6 @@
 import ContactInfoFields from './ContactInfoFields';
 import RolePicker from './RolePicker';
-import ContractFields from '../contracts/ContractFields';
+import InitialContracts from '../contracts/InitialContracts';
 import { useState } from 'react';
 
 import { useStore } from '@/store/store';
@@ -22,17 +22,16 @@ export default function EditUserSheet({ user, open, onOpenChange, onSaved }) {
   const [updateUserError, setUpdateUserError] = useState('');
   const [updateUserLoading, setUpdateUserLoading] = useState(false);
 
-  const [firstContract, setFirstContract] = useState({});
+  const [contracts, setContracts] = useState([{ id: 0, data: {} }]);
   const [formData, setFormData] = useState(() => ({
       roles: user.roles,
       name: user.name || '',
       otherNames: user.otherNames || '',
-      title: user.title || '',
+      title: user.naturalOrLegal === 'legal' ? 'شرکت' : (['آقای', 'خانم'].includes(user.title) ? user.title : ''),
       phoneNumber: user.phoneNumber || '',
       naturalOrLegal: user.naturalOrLegal || '',
       nationalId: user.nationalId || '',
-      contactInfoName: user.contactInfo?.name || '',
-      contactInfoPosition: user.contactInfo?.position || '',
+      contactInfo: [user.contactInfo ?? {}].flat(),
       isActive: String(user.isActive ?? true),
   }));
 
@@ -42,19 +41,20 @@ export default function EditUserSheet({ user, open, onOpenChange, onSaved }) {
     setFormData((prev) => ({
       ...prev,
       [name]: value,
+      ...(name === 'naturalOrLegal' && { title: value === 'legal' ? 'شرکت' : '' }),
     }));
   };
 
   const ownsContract = user.contracts?.length > 0 || !!user.contractNumber;
   const isContractor = formData.roles.includes('contractor');
-  const needsFirstContract = isContractor && !ownsContract;
+  const needsContracts = isContractor && !ownsContract;
 
   const handleSubmit = async (e) => {
     e.preventDefault();
 
     const payload = {
       ...formData,
-      ...(needsFirstContract ? firstContract : {}),
+      contracts: needsContracts ? contracts.map(row => row.data) : undefined,
       roles: formData.roles === user.roles ? undefined : formData.roles,
       isActive: formData.isActive === 'true',
     };
@@ -73,6 +73,9 @@ export default function EditUserSheet({ user, open, onOpenChange, onSaved }) {
   };
 
   const isLegal = formData.naturalOrLegal === 'legal';
+
+  const nameLabel = isLegal ? 'نام شرکت' : 'نام و نام خانوادگی';
+  const idLabel = isLegal ? 'شناسه ملی' : 'کد ملی';
 
   const fieldClass = 'flex flex-col gap-2';
 
@@ -99,7 +102,23 @@ export default function EditUserSheet({ user, open, onOpenChange, onSaved }) {
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className={fieldClass}>
-                <Label htmlFor="name">نام و نام خانوادگی *</Label>
+                <Label htmlFor="naturalOrLegal">نوع شخص *</Label>
+                <select
+                  id="naturalOrLegal"
+                  name="naturalOrLegal"
+                  value={formData.naturalOrLegal}
+                  onChange={handleChange}
+                  className={selectClass}
+                  required
+                >
+                  <option value="">انتخاب کنید</option>
+                  <option value="natural">حقیقی</option>
+                  <option value="legal">حقوقی</option>
+                </select>
+              </div>
+
+              <div className={fieldClass}>
+                <Label htmlFor="name">{nameLabel} *</Label>
                 <Input
                   id="name"
                   name="name"
@@ -125,14 +144,20 @@ export default function EditUserSheet({ user, open, onOpenChange, onSaved }) {
                   id="title"
                   name="title"
                   value={formData.title}
+                  disabled={formData.naturalOrLegal !== 'natural'}
                   onChange={handleChange}
                   className={selectClass}
                   required
                 >
-                  <option value="">انتخاب کنید</option>
-                  <option value="آقای">آقای</option>
-                  <option value="خانم">خانم</option>
-                  <option value="شرکت">شرکت</option>
+                  {isLegal ? (
+                    <option value="شرکت">شرکت</option>
+                  ) : (
+                    <>
+                      <option value="">انتخاب کنید</option>
+                      <option value="آقای">آقای</option>
+                      <option value="خانم">خانم</option>
+                    </>
+                  )}
                 </select>
               </div>
 
@@ -150,23 +175,7 @@ export default function EditUserSheet({ user, open, onOpenChange, onSaved }) {
               </div>
 
               <div className={fieldClass}>
-                <Label htmlFor="naturalOrLegal">نوع شخص *</Label>
-                <select
-                  id="naturalOrLegal"
-                  name="naturalOrLegal"
-                  value={formData.naturalOrLegal}
-                  onChange={handleChange}
-                  className={selectClass}
-                  required
-                >
-                  <option value="">انتخاب کنید</option>
-                  <option value="natural">حقیقی</option>
-                  <option value="legal">حقوقی</option>
-                </select>
-              </div>
-
-              <div className={fieldClass}>
-                <Label htmlFor="nationalId">کد ملی / شناسه ملی *</Label>
+                <Label htmlFor="nationalId">{idLabel} *</Label>
                 <Input
                   id="nationalId"
                   name="nationalId"
@@ -188,17 +197,21 @@ export default function EditUserSheet({ user, open, onOpenChange, onSaved }) {
             }}
           />
           {isLegal && isContractor && (
-            <ContactInfoFields value={formData} onChange={handleChange} />
+            <ContactInfoFields value={formData.contactInfo} onChange={contactInfo => setFormData(prev => ({ ...prev, contactInfo }))} />
           )}
 
-          {needsFirstContract && (
+          {needsContracts && (
             <p className="text-sm text-muted-foreground">
-              برای افزودن نقش پیمانکار، شماره و مساحت اولین قرارداد را وارد کنید.
+              برای افزودن نقش پیمانکار، شماره و مساحت حداقل یک قرارداد را وارد کنید.
             </p>
           )}
 
-          {needsFirstContract && (
-            <ContractFields value={firstContract} onChange={setFirstContract} />
+          {needsContracts && (
+            <InitialContracts
+              contracts={contracts}
+              setContracts={setContracts}
+              onRemove={() => setUpdateUserError('')}
+            />
           )}
           {isContractor && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { updateContract } from '../src/controllers/contractController.js';
+import { checkContractNumber, listContracts, updateContract } from '../src/controllers/contractController.js';
 import Contract from '../src/models/Contract.js';
 import User from '../src/models/User.js';
 import { defaultRoles } from '../src/rbac.js';
@@ -42,4 +42,32 @@ test('contract updates are scoped to the owner permissions and normalize Jalali 
   await updateContract(req({ area: 123 }), res);
   assert.equal(res.code, 403);
   assert.equal(save.mock.callCount(), 1);
+});
+
+test('number availability covers current and embedded contracts without exposing owner data', async t => {
+  t.mock.method(Contract, 'exists', async ({ contractNumber }) => contractNumber === 101 ? { _id: 1 } : null);
+  t.mock.method(User.collection, 'findOne', async ({ contractNumber }) => contractNumber === 102 ? { _id: 2 } : null);
+  for (const [number, available] of [['۱۰۱', false], ['00102', false], ['١٠٣', true]]) {
+    const res = response();
+    await checkContractNumber({ params: { number } }, res);
+    assert.deepEqual(res.body, { available });
+  }
+  for (const number of ['0', '12.3', '1e2', '12a', '9007199254740992']) {
+    const res = response();
+    await checkContractNumber({ params: { number } }, res);
+    assert.equal(res.code, 400);
+  }
+});
+
+test('contract filters reject invalid choices and area ranges before querying', async t => {
+  const aggregate = t.mock.method(Contract, 'aggregate', async () => [{ items: [], count: [] }]);
+  for (const query of [
+    { naturalOrLegal: 'company' }, { isActive: 'yes' }, { contractCount: 'many' },
+    { minArea: '12.345' }, { maxArea: '-1' }, { minArea: '۲۰', maxArea: '10' },
+  ]) {
+    const res = response();
+    await listContracts({ query }, res);
+    assert.equal(res.code, 400);
+  }
+  assert.equal(aggregate.mock.callCount(), 0);
 });

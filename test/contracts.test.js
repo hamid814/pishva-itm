@@ -31,7 +31,13 @@ test('contract requires owner, positive integer number, area and valid optional 
   const valid = new Contract(data);
   await valid.validate();
   assert.equal(valid.contractNumber, 123);
+  for (const [area, expected] of [['۱۲٬۵۰۰٫۷۵', 12500.75], ['0.01', 0.01], ['12.', 12], [1.15, 1.15]]) {
+    const contract = new Contract({ ...data, area });
+    await contract.validate();
+    assert.equal(contract.area, expected);
+  }
   for (const patch of [
+    ...[1.234, '۱۲٫۳۴۵', '12,34', true, '1e3'].map(area => ({ area })),
     { user: null }, { area: 0 }, { contractStartDate: 'invalid' },
     { calculatedChargeDebt: 1.5 }, { latestWaterReading: -1 },
     ...[0, -1, 1.2, true, 'abc', '1e3'].map(contractNumber => ({ contractNumber })),

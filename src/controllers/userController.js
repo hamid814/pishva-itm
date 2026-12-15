@@ -1,4 +1,10 @@
 import User from '../models/User.js';
+import Contract, { parseContractNumber } from '../models/Contract.js';
+import {
+  addContract, createAccount, editableUser, withContracts,
+  saveAccountAndContract, saveWithFirstContract,
+} from '../utils/contracts.js';
+import { canManage, requestedRoles, roleCodes } from '../utils/userRoles.js';
 import { normalizeDigits } from '../utils/normalize.js';
 import { normalizeNationalId } from '../utils/iranianId.js';
 import { isValidJalaliDate } from '../utils/date.js';
@@ -18,19 +24,10 @@ const invalidBoolean = (res) =>
     message: 'وضعیت فعالیت و تک‌قراردادی فقط مقدار true یا false می‌پذیرند.',
   });
 
-const parseContractNumber = (value) => {
-  if (typeof value !== 'number' && typeof value !== 'string') return null;
-  const digits = normalizeDigits(value).trim();
-  const number = Number(digits);
-  return /^\d+$/.test(digits) && Number.isSafeInteger(number) && number > 0
-    ? number
-    : null;
-};
-
 const parentError = async (number, parent, nationalId) => {
   if (!parent) return 'شماره قرارداد مادر باید عدد صحیح مثبت و معتبر باشد.';
   if (parent === number) return null;
-  const exists = await User.exists({
+  const exists = await User.collection.findOne({
     role: 'contractor',
     contractNumber: parent,
     hasOneContract: false,
@@ -55,7 +52,6 @@ export const createUser = async (req, res) => {
       contactInfoPosition,
       address,
       plateNumber,
-      role,
       password,
       area,
       contractStartDate,
@@ -65,6 +61,11 @@ export const createUser = async (req, res) => {
     const hasOneContract = parseBoolean(req.body.hasOneContract);
     if (isActive === null || hasOneContract === null) return invalidBoolean(res);
 
+    const assignment = requestedRoles(req.body, req.roleCatalog);
+    if (!assignment) {
+      return res.status(400).json({ ok: false, message: 'نقش‌ها نامعتبر، غیرفعال یا تکراری هستند.' });
+    }
+    const { role, roles } = assignment;
     // Required fields
     if (
       !name ||
@@ -81,10 +82,10 @@ export const createUser = async (req, res) => {
       });
     }
 
-    if (req.user.role === 'admin' && role !== 'contractor') {
+    if (!canManage(req.actorRoles, assignment, req.roleCatalog, 'create')) {
       return res.status(403).json({
         message: 'شما مجاز به ایجاد این نقش نیستید.',
-      }); //todo: test this feature, admin can just add contractor not other roles
+      });
     }
 
     // Validate contractor information
@@ -98,16 +99,15 @@ export const createUser = async (req, res) => {
         });
       }
 
-      if (hasOneContract === false) {
-        const message = await parentError(contractNumber, parentContractNumber, nationalId);
-        if (message) return res.status(400).json({ ok: false, message });
+      if (hasOneContract === false && parentContractNumber !== contractNumber) {
+        return res.status(400).json({ message: 'قرارداد بعدی را به حساب مالک موجود اضافه کنید.' });
       }
     }
 
     // Validate Jalali date
     if (contractStartDate && !isValidJalaliDate(contractStartDate)) {
       return res.status(400).json({
-        onwebkittransitionend: false,
+        ok: false,
         message: 'تاریخ شروع قرارداد معتبر نیست.',
       });
     }
@@ -130,33 +130,21 @@ export const createUser = async (req, res) => {
       naturalOrLegal,
       nationalId,
       role,
+      roles,
       password,
       isActive,
     };
 
-    if (role === 'contractor') {
-      Object.assign(userData, {
-        businessType,
-        contactInfo:
-          naturalOrLegal === 'legal'
-            ? {
-                name: contactInfoName,
-                position: contactInfoPosition,
-              }
-            : undefined,
-        address,
-        plateNumber,
-        contractNumber,
-        area,
-        hasOneContract,
-        parentContractNumber: hasOneContract === false ? parentContractNumber : undefined,
-        contractStartDate,
-      });
+    if (role === 'contractor' && naturalOrLegal === 'legal') {
+      userData.contactInfo = { name: contactInfoName, position: contactInfoPosition };
     }
-
-    const user = await User.create(userData);
-
-    const createdUser = user.toObject();
+    const first = role === 'contractor'
+      ? { contractNumber, area, contractStartDate, businessType, address, plateNumber }
+      : null;
+    const { user, contracts } = await createAccount(userData, first);
+    const createdUser = withContracts(user.toObject(), contracts);
+    createdUser.canEdit = canManage(req.actorRoles, user, req.roleCatalog, 'update');
+    createdUser.roles = roleCodes(user, req.roleCatalog);
     delete createdUser.password;
 
     return res.status(201).json({
@@ -230,11 +218,18 @@ export const getUsers = async (req, res) => {
 
       if (searchTerm !== '' && Number.isSafeInteger(contractNumber)) {
         query.$or.push({ contractNumber });
+        const match = await Contract.findOne({ contractNumber }).select('user').lean();
+        if (match) query.$or.push({ _id: match.user });
       }
     }
 
     if (role) {
-      query.role = role;
+      const selected = req.roleCatalog.find(r => r.code === role);
+      if (!selected) return res.status(400).json({ message: 'نقش نامعتبر است.' });
+      query.$and = [{ $or: [
+        { roles: selected._id },
+        { roles: { $exists: false }, role },
+      ] }];
     }
 
     if (isActive !== undefined) {
@@ -248,7 +243,7 @@ export const getUsers = async (req, res) => {
     const [users, total] = await Promise.all([
       User.find(query)
         .select('-password')
-        .sort({ contractNumber: 1 })
+        .sort({ contractNumber: 1, _id: 1 })
         .skip((currentPage - 1) * pageSize)
         .limit(pageSize)
         .lean(),
@@ -256,9 +251,22 @@ export const getUsers = async (req, res) => {
       User.countDocuments(query),
     ]);
 
+    const contracts = await Contract.find({ user: { $in: users.map(u => u._id) } })
+      .sort({ isPrimary: -1, contractNumber: 1 }).lean();
+    const grouped = new Map();
+    for (const contract of contracts) {
+      const key = String(contract.user);
+      if (!grouped.has(key)) grouped.set(key, []);
+      grouped.get(key).push(contract);
+    }
+
     return res.status(200).json({
       success: true,
-      users,
+      users: users.map(user => ({
+        ...withContracts(user, grouped.get(String(user._id)) ?? []),
+        roles: roleCodes(user, req.roleCatalog),
+        canEdit: canManage(req.actorRoles, user, req.roleCatalog, 'update'),
+      })),
       pagination: {
         total,
         page: currentPage,
@@ -276,6 +284,31 @@ export const getUsers = async (req, res) => {
   }
 };
 
+export const createAdditionalContract = async (req, res) => {
+  try {
+    if (!mongoose.isObjectIdOrHexString(req.params.id)) {
+      return res.status(400).json({ message: 'شناسه مالک معتبر نیست.' });
+    }
+    const user = await User.findById(req.params.id);
+    if (!user || user.role !== 'contractor') {
+      return res.status(404).json({ message: 'مالک قرارداد پیدا نشد.' });
+    }
+    if (!canManage(req.actorRoles, user, req.roleCatalog, 'update')) {
+      return res.status(403).json({ message: 'اجازه افزودن قرارداد به این حساب را ندارید.' });
+    }
+    const { contractNumber, area, address, businessType, plateNumber, contractStartDate } = req.body;
+    const contract = await addContract(user, {
+      contractNumber, area, address, businessType, plateNumber, contractStartDate,
+    });
+    return res.status(201).json({ contract });
+  } catch (error) {
+    if (error.code === 'PRIMARY_REQUIRED') return res.status(409).json({ message: error.message });
+    if (error.code === 11000) return res.status(409).json({ message: 'شماره قرارداد تکراری است.' });
+    if (error.name === 'ValidationError') return res.status(400).json({ message: error.message });
+    return res.status(500).json({ message: 'ثبت قرارداد انجام نشد.' });
+  }
+};
+
 // Update User
 export const updateUser = async (req, res) => {
   try {
@@ -288,7 +321,7 @@ export const updateUser = async (req, res) => {
       });
     }
 
-    const user = await User.findById(id);
+    const user = editableUser(await User.findById(id));
 
     if (!user) {
       return res.status(404).json({
@@ -297,12 +330,32 @@ export const updateUser = async (req, res) => {
       });
     }
 
-    // Admin can only edit contractors
-    if (req.user.role === 'admin' && user.role !== 'contractor') {
+    if (!canManage(req.actorRoles, user, req.roleCatalog, 'update')) {
       return res.status(403).json({
         ok: false,
         message: 'شما مجاز به ویرایش این کاربر نیستید.',
       });
+    }
+
+    const wasContractor = roleCodes(user, req.roleCatalog).includes('contractor');
+    let addingContractor = false;
+    if (req.body.roles !== undefined || req.body.role !== undefined) {
+      const assignment = requestedRoles(req.body, req.roleCatalog);
+      if (!assignment) {
+        return res.status(400).json({ ok: false, message: 'نقش‌ها نامعتبر، غیرفعال یا تکراری هستند.' });
+      }
+      if (!canManage(req.actorRoles, assignment, req.roleCatalog, 'update')) {
+        return res.status(403).json({ ok: false, message: 'اجازه اختصاص این نقش‌ها را ندارید.' });
+      }
+      addingContractor = !wasContractor && assignment.role === 'contractor';
+      if (addingContractor && !canManage(req.actorRoles, assignment, req.roleCatalog, 'create')) {
+        return res.status(403).json({ message: 'اجازه ثبت اولین قرارداد را ندارید.' });
+      }
+      if (wasContractor && assignment.role !== 'contractor' &&
+          (user.contractNumber || await Contract.exists({ user: user._id }))) {
+        return res.status(409).json({ message: 'تا زمانی که کاربر مالک قرارداد است، حذف نقش پیمانکار ممکن نیست.' });
+      }
+      user.set(assignment);
     }
 
     const {
@@ -327,12 +380,32 @@ export const updateUser = async (req, res) => {
     const hasOneContract = parseBoolean(req.body.hasOneContract);
     if (isActive === null || hasOneContract === null) return invalidBoolean(res);
 
+    const contracts = user.role === 'contractor' && !user.contractNumber
+      ? await Contract.find({ user: user._id }).sort({ isPrimary: -1, contractNumber: 1 })
+      : [];
+    const firstContract = addingContractor && !user.contractNumber && !contracts.length;
+    if (firstContract) {
+      if (req.body.contractId !== undefined || !parseContractNumber(contractNumber) ||
+          !['string', 'number'].includes(typeof area) || !Number.isFinite(Number(area)) ||
+          Number(area) < 0.01) {
+        return res.status(400).json({ message: 'برای افزودن نقش پیمانکار، شماره و مساحت معتبر اولین قرارداد الزامی است.' });
+      }
+      contracts.push(new Contract({ user: user._id, contractNumber, isPrimary: true }));
+    }
+    const contract = req.body.contractId === undefined
+      ? contracts.find(c => c.isPrimary)
+      : contracts.find(c => String(c._id) === req.body.contractId);
+    if ((user.role === 'contractor' && !user.contractNumber && !contract) ||
+        (req.body.contractId !== undefined && !contract)) {
+      return res.status(404).json({ message: 'قرارداد متعلق به این حساب پیدا نشد.' });
+    }
+    const target = contract ?? user;
     // Common fields
     if (contractNumber !== undefined &&
-        parseContractNumber(contractNumber) !== user.contractNumber) {
+        parseContractNumber(contractNumber) !== target.contractNumber) {
       return res.status(400).json({ ok: false, message: 'شماره قرارداد قابل تغییر نیست.' });
     }
-    const wasPrimary = user.role === 'contractor' && !user.hasOneContract &&
+    const wasPrimary = !contract && user.role === 'contractor' && !user.hasOneContract &&
       user.parentContractNumber === user.contractNumber;
     const commonFields = {
       name,
@@ -365,7 +438,7 @@ export const updateUser = async (req, res) => {
 
       Object.entries(contractorFields).forEach(([key, value]) => {
         if (value !== undefined) {
-          user[key] = value;
+          target[key] = value;
         }
       });
 
@@ -378,48 +451,57 @@ export const updateUser = async (req, res) => {
         user.contactInfo = undefined;
       }
 
-      if (hasOneContract !== undefined) {
-        user.hasOneContract = hasOneContract;
-      }
-
-      if (user.hasOneContract) {
-        user.parentContractNumber = undefined;
+      if (contract) {
+        const primary = contracts.find(c => c.isPrimary);
+        if ((hasOneContract !== undefined && hasOneContract !== (contracts.length === 1)) ||
+            (parentContractNumber !== undefined &&
+             parseContractNumber(parentContractNumber) !== primary?.contractNumber)) {
+          return res.status(400).json({ message: 'وضعیت قرارداد از قراردادهای مالک تعیین می‌شود.' });
+        }
       } else {
-        const parent = parentContractNumber === undefined
-          ? user.parentContractNumber
-          : parseContractNumber(parentContractNumber);
-        const message = await parentError(user.contractNumber, parent, user.nationalId);
-        if (message) return res.status(400).json({ ok: false, message });
-        user.parentContractNumber = parent;
-      }
+        if (hasOneContract !== undefined) {
+          user.hasOneContract = hasOneContract;
+        }
 
-      if (wasPrimary && (user.isModified('nationalId') ||
-          user.parentContractNumber !== user.contractNumber) &&
-          await User.exists({
-            role: 'contractor',
-            parentContractNumber: user.contractNumber,
-            _id: { $ne: user._id },
-          })) {
-        return res.status(409).json({
-          ok: false,
-          message: 'ابتدا قراردادهای فرزند را به مادر دیگری منتقل کنید.',
-        });
+        if (user.hasOneContract) {
+          user.parentContractNumber = undefined;
+        } else {
+          const parent = parentContractNumber === undefined
+            ? user.parentContractNumber
+            : parseContractNumber(parentContractNumber);
+          const message = await parentError(user.contractNumber, parent, user.nationalId);
+          if (message) return res.status(400).json({ ok: false, message });
+          user.parentContractNumber = parent;
+        }
+
+        if (wasPrimary && (user.isModified('nationalId') ||
+            user.parentContractNumber !== user.contractNumber) &&
+            await User.collection.findOne({
+              role: 'contractor',
+              parentContractNumber: user.contractNumber,
+              _id: { $ne: user._id },
+            })) {
+          return res.status(409).json({
+            ok: false,
+            message: 'ابتدا قراردادهای فرزند را به مادر دیگری منتقل کنید.',
+          });
+        }
+
+        if (
+          !user.contractNumber ||
+          !user.area ||
+          (!user.hasOneContract && !(user.parentContractNumber > 0))
+        ) {
+          return res.status(400).json({
+            ok: false,
+            message: 'اطلاعات قرارداد و مساحت را به‌درستی تکمیل کنید.',
+          });
+        }
       }
 
       if (
-        !user.contractNumber ||
-        !user.area ||
-        (!user.hasOneContract && !(user.parentContractNumber > 0))
-      ) {
-        return res.status(400).json({
-          ok: false,
-          message: 'اطلاعات قرارداد و مساحت را به‌درستی تکمیل کنید.',
-        });
-      }
-
-      if (
-        user.contractStartDate &&
-        !isValidJalaliDate(user.contractStartDate)
+        target.contractStartDate &&
+        !isValidJalaliDate(target.contractStartDate)
       ) {
         return res.status(400).json({
           ok: false,
@@ -428,9 +510,19 @@ export const updateUser = async (req, res) => {
       }
     }
 
-    await user.save();
+    await user.validate();
+    if (firstContract) {
+      await saveWithFirstContract(user, contract);
+    } else if (contract?.isModified()) {
+      await contract.validate();
+      await saveAccountAndContract(user, contract);
+    } else {
+      await user.save();
+    }
 
-    const updatedUser = user.toObject();
+    const updatedUser = withContracts(user.toObject(), contracts.map(c => c.toObject()));
+    updatedUser.canEdit = canManage(req.actorRoles, user, req.roleCatalog, 'update');
+    updatedUser.roles = roleCodes(user, req.roleCatalog);
     delete updatedUser.password;
 
     return res.status(200).json({
@@ -439,6 +531,9 @@ export const updateUser = async (req, res) => {
       user: updatedUser,
     });
   } catch (error) {
+    if (error.name === 'VersionError') {
+      return res.status(409).json({ message: 'قرارداد تغییر کرده است. اطلاعات را دوباره دریافت کنید.' });
+    }
     if (error.code === 11000) {
       if (error.keyPattern?.contractNumber) {
         return res.status(409).json({

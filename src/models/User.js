@@ -1,4 +1,6 @@
 import mongoose from 'mongoose';
+import Role from './Role.js';
+import Contract from './Contract.js';
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { normalizeDigits } from '../utils/normalize.js';
@@ -76,77 +78,22 @@ const UserSchema = new mongoose.Schema({
     type: Boolean,
     default: true,
   },
+  // Keep the primary code for legacy accounts and the existing account forms.
   role: {
     type: String,
     required: true,
-    enum: [
-      'contractor',
-      'superuser',
-      'boardmember',
-      'admin', // todo: make it so that they cant create a user with admin or superuser role from api
-      'security',
-      'employee',
-      'accountant',
-    ],
+    match: /^[a-z][a-z0-9_-]*$/,
   },
-  contractNumber: {
-    /*  یکتا بودن شماره قرارداد توسط ایندکس بررسی میشود  */
-    type: Number,
-    required: function () {
-      return this.role === 'contractor';
+  roles: {
+    type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Role', required: true }],
+    default: undefined,
+    validate: {
+      validator: ids => Array.isArray(ids) && ids.length > 0 &&
+        new Set(ids.map(String)).size === ids.length,
+      message: 'حداقل یک نقش غیرتکراری لازم است.',
     },
-    immutable: true,
-    min: [1, 'شماره قرارداد باید عددی مثبت باشد.'],
-    validate: [Number.isSafeInteger, 'شماره قرارداد باید عدد صحیح معتبر باشد.'],
   },
-  hasOneContract: {
-    type: Boolean,
-    default: true,
-  },
-  parentContractNumber: {
-    type: Number, // itself number for parents
-    required: function () {
-      return this.role === 'contractor' && !this.hasOneContract;
-    },
-    min: [1, 'شماره قرارداد مادر باید مثبت باشد.'],
-    validate: [Number.isSafeInteger, 'شماره قرارداد مادر باید عدد صحیح معتبر باشد.'],
-  },
-  calculatedChargeDebt: {
-    type: Number,
-    default: 0,
-  },
-  calculatedWaterBillDebt: {
-    type: Number,
-    default: 0,
-  },
-  hasExitPermit: {
-    type: Boolean,
-    default: true,
-  },
-  temporaryExitPermit: {
-    type: String, // format from moment-jalaali package
-  },
-  area: {
-    type: Number,
-    required: function () {
-      return this.role === 'contractor';
-    },
-    min: [0.01, 'مساحت باید بیشتر از صفر باشد.'],
-  },
-  waterBranchSize: {
-    type: Number,
-    default: 0,
-  },
-  contractStartDate: {
-    type: String, // format from moment-jalaali package
-  },
-  latestWaterCounterState: String, // todo: probably enum...
   title: {
-    type: String,
-    trim: true,
-  },
-
-  businessType: {
     type: String,
     trim: true,
   },
@@ -162,16 +109,6 @@ const UserSchema = new mongoose.Schema({
     },
   },
 
-  address: {
-    type: String,
-    trim: true,
-  },
-
-  plateNumber: {
-    type: String,
-    trim: true,
-  },
-
   isActive: {
     type: Boolean,
     default: true,
@@ -184,39 +121,26 @@ const UserSchema = new mongoose.Schema({
   },
 }, { timestamps: true });
 
-/**
- * todo
- * تو پروداکشن ایندکس های سفارشی درست کنم
- * چون کارمند ها شماره قرارداد ندارند
- * و شماره قرارداد تکراری هم دیتابیس اجازه نمیده
- * شماره قرارداد همه کارمندا میشه نال
- * و اجازه ساخت نماینده
- * 
- * باید این ایندکس رو بذارم:
- * db.users.createIndex(
-  { contractNumber: 1 },
-  {
-    unique: true,
-    partialFilterExpression: {
-      role: 'contractor',
-      contractNumber: { $type: 'number' },
-    },
-    name: 'unique_contractor_contract_number',
-  }
-)
- */
+// Seeders still supply a single code. Resolve it before inserting the document.
+UserSchema.pre('save', async function () {
+  if (!this.isNew || this.roles !== undefined) return;
+  const role = await Role.findOne({ code: this.role, isActive: true });
+  if (!role) throw new Error('Active role missing. Run npm run seed:roles first.');
+  this.roles = [role._id];
+});
 
-UserSchema.index(
-  { contractNumber: 1 },
-  {
-    unique: true,
-    partialFilterExpression: {
-      role: 'contractor',
-      contractNumber: { $type: 'number' },
-    },
-    name: 'unique_contractor_contract_number',
-  },
-);
+// Existing embedded contracts count until the data migration.
+UserSchema.pre('save', async function () {
+  if (!this.isNew && !this.isModified('role') && !this.isModified('roles')) return;
+  const contractor = this.roles === undefined
+    ? this.role === 'contractor'
+    : !!(await Role.exists({ _id: { $in: this.roles }, code: 'contractor' }));
+  const ownsContract = !!this.get('contractNumber') ||
+    (!this.isNew || contractor) && !!(await Contract.exists({ user: this._id }));
+  if (contractor !== (this.role === 'contractor') || contractor !== ownsContract) {
+    throw this.invalidate('roles', 'نقش پیمانکار و مالکیت قرارداد باید هم‌زمان برقرار باشند.');
+  }
+});
 
 // Encrypt password using bcrypt
 UserSchema.pre('save', async function () {
@@ -230,7 +154,7 @@ UserSchema.pre('save', async function () {
 
 // Sign JWT and return
 UserSchema.methods.getSignedJwtToken = function () {
-  return jwt.sign({ id: this._id, role: this.role }, process.env.JWT_SECRET, {
+  return jwt.sign({ id: this._id }, process.env.JWT_SECRET, {
     expiresIn: process.env.JWT_EXPIRE,
   });
 };

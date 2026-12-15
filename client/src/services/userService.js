@@ -1,6 +1,8 @@
 import api from '@/lib/api';
 
 const userService = {
+  addContract: (id, body) => api(`/users/${id}/contracts`, { method: 'POST', body }),
+
   // دریافت لیست کاربران
   getUsers: (params = {}) => {
     const cleanParams = Object.fromEntries(

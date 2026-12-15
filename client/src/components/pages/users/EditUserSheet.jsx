@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react';
-import { Save } from 'lucide-react';
+import RolePicker from './RolePicker';
+import userService from '@/services/userService';
+import { useState } from 'react';
 
 import { useStore } from '@/store/store';
-import { useShallow } from 'zustand/react/shallow';
 
 import * as DatePickerModule from 'react-multi-date-picker';
 import persian from 'react-date-object/calendars/persian';
@@ -22,50 +22,37 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 
-const initialForm = {
-  name: '',
-  otherNames: '',
-  title: '',
-  phoneNumber: '',
-  naturalOrLegal: '',
-  nationalId: '',
-  businessType: '',
-  contactInfoName: '',
-  contactInfoPosition: '',
-  address: '',
-  plateNumber: '',
-  isActive: 'true',
-  area: '',
-  hasOneContract: 'true',
-  parentContractNumber: '',
-  contractStartDate: '',
-};
-
-const roleLabels = {
-  contractor: 'پیمانکار',
-  superuser: 'مدیر ارشد',
-  boardmember: 'عضو هیئت مدیره',
-  admin: 'مدیر سیستم',
-  security: 'حراست',
-  employee: 'کارمند',
-  accountant: 'حسابدار',
-};
-
 export default function EditUserSheet({ user, open, onOpenChange, onSaved }) {
-  const { updateUser, updateUserLoading, updateUserError } = useStore(
-    useShallow((state) => ({
-      updateUser: state.updateUser,
-      updateUserLoading: state.updateUserLoading,
-      updateUserError: state.updateUserError,
-    })),
-  );
+  const permissions = useStore(state => state.user.permissions);
+  const canAdd = permissions.includes('users.create') || permissions.includes('contractors.create');
+  const contracts = user.contracts ?? [];
+  const [adding, setAdding] = useState(false);
+  const [addError, setAddError] = useState('');
+  const [saving, setSaving] = useState(false);
 
-  const [formData, setFormData] = useState(initialForm);
+  const addContract = async (event) => {
+    event.preventDefault();
+    const data = Object.fromEntries(new FormData(event.currentTarget));
+    setSaving(true);
+    setAddError('');
+    try {
+      await userService.addContract(user._id, data);
+      onSaved?.();
+      onOpenChange(false);
+    } catch (error) {
+      setAddError(error.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+  const updateUser = useStore(state => state.updateUser);
+  const [updateUserError, setUpdateUserError] = useState('');
+  const [updateUserLoading, setUpdateUserLoading] = useState(false);
 
-  useEffect(() => {
-    if (!user) return;
-
-    setFormData({
+  const [formData, setFormData] = useState(() => ({
+      contractId: contracts.find(c => c.isPrimary)?._id,
+      contractNumber: '',
+      roles: user.roles,
       name: user.name || '',
       otherNames: user.otherNames || '',
       title: user.title || '',
@@ -82,8 +69,21 @@ export default function EditUserSheet({ user, open, onOpenChange, onSaved }) {
       hasOneContract: String(user.hasOneContract ?? true),
       parentContractNumber: user.parentContractNumber ?? '',
       contractStartDate: user.contractStartDate || '',
-    });
-  }, [user]);
+  }));
+
+  const selected = contracts.find(c => c._id === formData.contractId);
+  const selectContract = (event) => {
+    const next = contracts.find(c => c._id === event.target.value);
+    if (!next) return;
+    const fields = ['businessType', 'address', 'plateNumber', 'area', 'contractStartDate'];
+    const dirty = fields.some(key => String(formData[key]) !== String(selected?.[key] ?? ''));
+    if (dirty && !window.confirm('تغییرات ذخیره‌نشده این قرارداد کنار گذاشته شود؟')) return;
+    setFormData(prev => ({
+      ...prev,
+      contractId: next._id,
+      ...Object.fromEntries(fields.map(key => [key, next[key] ?? ''])),
+    }));
+  };
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -94,11 +94,17 @@ export default function EditUserSheet({ user, open, onOpenChange, onSaved }) {
     }));
   };
 
+  const ownsContract = contracts.length > 0 || !!user.contractNumber;
+  const isContractor = formData.roles.includes('contractor');
+  const needsFirstContract = isContractor && !ownsContract;
+
   const handleSubmit = async (e) => {
     e.preventDefault();
 
     const payload = {
       ...formData,
+      contractNumber: needsFirstContract ? formData.contractNumber : undefined,
+      roles: formData.roles === user.roles ? undefined : formData.roles,
       isActive: formData.isActive === 'true',
       hasOneContract: formData.hasOneContract === 'true',
       area: formData.area ? Number(formData.area) : undefined,
@@ -108,16 +114,19 @@ export default function EditUserSheet({ user, open, onOpenChange, onSaved }) {
           : undefined,
     };
 
+    setUpdateUserError('');
+    setUpdateUserLoading(true);
     try {
       await updateUser(user._id, payload);
       onSaved?.();
       onOpenChange(false);
     } catch (error) {
-      // خطا از طریق updateUserError نمایش داده می‌شود.
+      setUpdateUserError(error.message);
+    } finally {
+      setUpdateUserLoading(false);
     }
   };
 
-  const isContractor = user?.role === 'contractor';
   const isLegal = formData.naturalOrLegal === 'legal';
   const hasOneContract = formData.hasOneContract === 'true';
 
@@ -139,6 +148,39 @@ export default function EditUserSheet({ user, open, onOpenChange, onSaved }) {
           </DialogDescription>
         </DialogHeader>
 
+        {contracts.length > 0 && !adding && (
+          <div className="flex items-center gap-3">
+            <Label htmlFor="selectedContract">قرارداد</Label>
+            <select id="selectedContract" value={formData.contractId} onChange={selectContract}
+              className={selectClass}>
+              {contracts.map(c => (
+                <option key={c._id} value={c._id}>
+                  {c.contractNumber}{c.isPrimary ? ' (اصلی)' : ''}
+                </option>
+              ))}
+            </select>
+            {canAdd && <Button type="button" variant="outline" disabled={updateUserLoading}
+              onClick={() => { setAddError(''); setUpdateUserError(''); setAdding(true); }}>
+              افزودن قرارداد
+            </Button>}
+          </div>
+        )}
+        {adding ? (
+          <form onSubmit={addContract} className="space-y-4">
+            <p>فقط قرارداد جدید ثبت می‌شود. تغییرات فرم ویرایش ذخیره نمی‌شوند.</p>
+            <Label htmlFor="newNumber">شماره قرارداد جدید</Label>
+            <Input id="newNumber" name="contractNumber" type="number" min="1"
+              max={Number.MAX_SAFE_INTEGER} step="1" required />
+            <Label htmlFor="newArea">مساحت (متر مربع)</Label>
+            <Input id="newArea" name="area" type="number" min="0.01" step="any" required />
+            {addError && <p role="alert" className="text-destructive">{addError}</p>}
+            <div className="flex gap-2">
+              <Button type="submit" disabled={saving}>ثبت قرارداد</Button>
+              <Button type="button" variant="outline" disabled={saving}
+                onClick={() => setAdding(false)}>بازگشت</Button>
+            </div>
+          </form>
+        ) : (
         <form onSubmit={handleSubmit} className="space-y-6 mt-4">
           {/* اطلاعات هویتی */}
           <div className="space-y-4">
@@ -224,6 +266,22 @@ export default function EditUserSheet({ user, open, onOpenChange, onSaved }) {
               </div>
             </div>
           </div>
+
+          <RolePicker
+            editing
+            ownsContract={ownsContract}
+            value={formData.roles}
+            onChange={roles => {
+              setUpdateUserError('');
+              setFormData(prev => ({ ...prev, roles }));
+            }}
+          />
+          {needsFirstContract && (
+            <p className="text-sm text-muted-foreground">
+              برای افزودن نقش پیمانکار، شماره و مساحت اولین قرارداد را وارد کنید.
+              این قرارداد به‌عنوان قرارداد اصلی ثبت می‌شود.
+            </p>
+          )}
 
           {/* اطلاعات واحد صنعتی */}
           {isContractor && (
@@ -314,11 +372,20 @@ export default function EditUserSheet({ user, open, onOpenChange, onSaved }) {
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className={fieldClass}>
-                    <Label htmlFor="contractNumber">شماره قرارداد (غیرقابل تغییر)</Label>
+                    <Label htmlFor="contractNumber">
+                      {needsFirstContract ? 'شماره اولین قرارداد *' : 'شماره قرارداد (غیرقابل تغییر)'}
+                    </Label>
                     <Input
                       id="contractNumber"
-                      value={user?.contractNumber ?? ''}
-                      readOnly
+                      name="contractNumber"
+                      type="number"
+                      min="1"
+                      max={Number.MAX_SAFE_INTEGER}
+                      step="1"
+                      value={selected?.contractNumber ?? user?.contractNumber ?? formData.contractNumber}
+                      onChange={handleChange}
+                      readOnly={!needsFirstContract}
+                      required={needsFirstContract}
                     />
                   </div>
 
@@ -327,6 +394,8 @@ export default function EditUserSheet({ user, open, onOpenChange, onSaved }) {
                     <Input
                       id="area"
                       name="area"
+                      min="0.01"
+                      step="any"
                       type="number"
                       value={formData.area}
                       onChange={handleChange}
@@ -339,6 +408,7 @@ export default function EditUserSheet({ user, open, onOpenChange, onSaved }) {
                     <select
                       id="hasOneContract"
                       name="hasOneContract"
+                      disabled={!!selected || needsFirstContract}
                       value={formData.hasOneContract}
                       onChange={handleChange}
                       className={selectClass}
@@ -356,6 +426,7 @@ export default function EditUserSheet({ user, open, onOpenChange, onSaved }) {
                       <Input
                         id="parentContractNumber"
                         name="parentContractNumber"
+                        readOnly={!!selected}
                         type="number"
                         min="1"
                         max={Number.MAX_SAFE_INTEGER}
@@ -408,14 +479,6 @@ export default function EditUserSheet({ user, open, onOpenChange, onSaved }) {
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className={fieldClass}>
-                <Label>نقش کاربر</Label>
-                <Input
-                  value={roleLabels[user?.role] || user?.role || ''}
-                  disabled
-                />
-              </div>
-
-              <div className={fieldClass}>
                 <Label>رمز عبور</Label>
                 <Input
                   value="برای تغییر رمز عبور از بخش مدیریت رمز استفاده کنید"
@@ -426,7 +489,7 @@ export default function EditUserSheet({ user, open, onOpenChange, onSaved }) {
           </div>
 
           {updateUserError && (
-            <p className="text-sm text-destructive">{updateUserError}</p>
+            <p role="alert" className="text-sm text-destructive">{updateUserError}</p>
           )}
 
           {/* دکمه‌ها */}
@@ -444,7 +507,7 @@ export default function EditUserSheet({ user, open, onOpenChange, onSaved }) {
               {updateUserLoading ? 'در حال ذخیره...' : 'ذخیره تغییرات'}
             </Button>
           </div>
-        </form>
+        </form>)}
       </DialogContent>
     </Dialog>
   );

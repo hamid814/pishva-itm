@@ -1,3 +1,4 @@
+import RolePicker from './RolePicker';
 import { useState } from 'react';
 import { UserPlus, Save, RotateCcw } from 'lucide-react';
 
@@ -34,22 +35,12 @@ const initialForm = {
   address: '',
   plateNumber: '',
   isActive: 'true',
-  role: '',
+  roles: [],
   password: '',
   contractNumber: '',
   area: '',
-  hasOneContract: 'true',
-  parentContractNumber: '',
   contractStartDate: '',
 };
-
-const roles = [
-  { value: 'contractor', label: 'پیمانکار' },
-  { value: 'boardmember', label: 'عضو هیئت مدیره' },
-  { value: 'security', label: 'حراست' },
-  { value: 'employee', label: 'کارمند' },
-  { value: 'accountant', label: 'حسابدار' },
-];
 
 export default function CreateUser() {
   const [formData, setFormData] = useState(initialForm);
@@ -85,7 +76,6 @@ export default function CreateUser() {
       ...formData,
 
       isActive: formData.isActive === 'true',
-      hasOneContract: formData.hasOneContract === 'true',
 
       contractNumber: formData.contractNumber
         ? Number(formData.contractNumber)
@@ -93,10 +83,6 @@ export default function CreateUser() {
 
       area: formData.area ? Number(formData.area) : undefined,
 
-      parentContractNumber:
-        formData.hasOneContract === 'false' && formData.parentContractNumber
-          ? Number(formData.parentContractNumber)
-          : undefined,
     };
 
     try {
@@ -109,9 +95,8 @@ export default function CreateUser() {
     }
   };
 
-  const isContractor = formData.role === 'contractor';
+  const isContractor = formData.roles.includes('contractor');
   const isLegal = formData.naturalOrLegal === 'legal';
-  const hasOneContract = formData.hasOneContract === 'true';
 
   const fieldClass = 'flex flex-col gap-2';
 
@@ -354,45 +339,14 @@ export default function CreateUser() {
                       <Input
                         id="area"
                         name="area"
+                        min="0.01"
+                        step="any"
                         type="number"
                         value={formData.area}
                         onChange={handleChange}
                         required
                       />
                     </div>
-
-                    <div className={fieldClass}>
-                      <Label htmlFor="hasOneContract">وضعیت قرارداد</Label>
-                      <select
-                        id="hasOneContract"
-                        name="hasOneContract"
-                        value={formData.hasOneContract}
-                        onChange={handleChange}
-                        className={selectClass}
-                      >
-                        <option value="true">تک قرارداد</option>
-                        <option value="false">دارای قراردادهای مرتبط</option>
-                      </select>
-                    </div>
-
-                    {!hasOneContract && (
-                      <div className={fieldClass}>
-                        <Label htmlFor="parentContractNumber">
-                          شماره قرارداد مادر
-                        </Label>
-                        <Input
-                          id="parentContractNumber"
-                          name="parentContractNumber"
-                          type="number"
-                          min="1"
-                          max={Number.MAX_SAFE_INTEGER}
-                          step="1"
-                          required
-                          value={formData.parentContractNumber}
-                          onChange={handleChange}
-                        />
-                      </div>
-                    )}
 
                     <div className={fieldClass}>
                       <Label htmlFor="contractStartDate">
@@ -435,24 +389,7 @@ export default function CreateUser() {
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className={fieldClass}>
-                  <Label htmlFor="role">نقش کاربر *</Label>
-
-                  <select
-                    id="role"
-                    name="role"
-                    value={formData.role}
-                    onChange={handleChange}
-                    className={selectClass}
-                    required
-                  >
-                    <option value="">انتخاب نقش</option>
-
-                    {roles.map((role) => (
-                      <option key={role.value} value={role.value}>
-                        {role.label}
-                      </option>
-                    ))}
-                  </select>
+                  <RolePicker value={formData.roles} onChange={roles => setFormData(prev => ({ ...prev, roles }))} />
                 </div>
 
                 <div className={fieldClass}>

@@ -1,10 +1,15 @@
 import User from '../models/User.js';
+import Role from '../models/Role.js';
+import { assignedRoles } from '../utils/userRoles.js';
 
-const publicUser = (user) => ({
+const publicUser = (user, roles, catalog) => ({
   id: user._id,
   name: user.name,
   phoneNumber: user.phoneNumber,
   role: user.role,
+  roles: roles.map(r => r.code),
+  roleOptions: catalog.map(({ code, name, isActive }) => ({ code, name, isActive })),
+  permissions: [...new Set(roles.filter(r => r.isActive).flatMap(r => r.permissions))],
   isFirstLogin: user.isFirstLogin,
 });
 
@@ -42,6 +47,8 @@ export const login = async (req, res) => {
       });
     }
 
+    const catalog = await Role.find().lean();
+    const roles = assignedRoles(user, catalog);
     const token = user.getSignedJwtToken();
 
     res.cookie('token', token, {
@@ -53,7 +60,7 @@ export const login = async (req, res) => {
 
     return res.status(200).json({
       message: 'ورود موفقیت‌آمیز بود.',
-      user: publicUser(user),
+      user: publicUser(user, roles, catalog),
     });
   } catch (error) {
     return res.status(500).json({
@@ -80,7 +87,7 @@ export const logout = (req, res) => {
 export const getMe = async (req, res) => {
   return res.status(200).json({
     ok: true,
-    user: publicUser(req.user),
+    user: publicUser(req.user, req.actorRoles, req.roleCatalog),
   });
 };
 
@@ -119,7 +126,7 @@ export const changePassword = async (req, res) => {
     user.password = newPassword;
     user.isFirstLogin = false;
     await user.save();
-    return res.json({ ok: true, user: publicUser(user) });
+    return res.json({ ok: true, user: publicUser(user, req.actorRoles, req.roleCatalog) });
   } catch {
     return res.status(500).json({ message: 'ذخیره رمز جدید انجام نشد.' });
   }

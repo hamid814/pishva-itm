@@ -1,5 +1,8 @@
 import jwt from 'jsonwebtoken';
 import User from '../models/User.js';
+import Role from '../models/Role.js';
+import { assignedRoles } from '../utils/userRoles.js';
+import { hasPermission } from '../rbac.js';
 
 export const protect = async (req, res, next) => {
   try {
@@ -7,7 +10,7 @@ export const protect = async (req, res, next) => {
 
     if (!token) {
       return res.status(401).json({
-        onauxclick: false,
+        ok: false,
         message: 'برای دسترسی باید وارد حساب کاربری شوید.',
       });
     }
@@ -31,6 +34,8 @@ export const protect = async (req, res, next) => {
     }
 
     req.user = user;
+    req.roleCatalog = await Role.find().lean();
+    req.actorRoles = assignedRoles(user, req.roleCatalog);
 
     next();
   } catch (error) {
@@ -52,10 +57,9 @@ export const requirePasswordChanged = (req, res, next) => {
   next();
 };
 
-// Authorize user roles
-export const authorize = (...roles) => {
+export const authorize = (...permissions) => {
   return (req, res, next) => {
-    if (!roles.includes(req.user.role)) {
+    if (!permissions.some(permission => hasPermission(req.actorRoles, permission))) {
       return res.status(403).json({
         success: false,
         message: 'شما مجوز دسترسی به این بخش را ندارید.',

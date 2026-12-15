@@ -8,8 +8,6 @@ const userSlice = (set) => ({
   usersError: null,
   createUserLoading: false,
   createUserError: null,
-  updateUserLoading: false,
-  updateUserError: null,
 
   // دریافت کاربران
   fetchUsers: async (params = {}) => {
@@ -93,31 +91,11 @@ const userSlice = (set) => ({
   },
 
   updateUser: async (id, userData) => {
-    set({
-      updateUserLoading: true,
-      updateUserError: null,
-    });
-
-    try {
-      const response = await userService.updateUser(id, userData);
-
-      set((state) => ({
-        updateUserLoading: false,
-        updateUserError: null,
-        users: state.users.map((user) =>
-          user._id === id ? response.user : user,
-        ),
-      }));
-
-      return response;
-    } catch (error) {
-      set({
-        updateUserLoading: false,
-        updateUserError: error.message,
-      });
-
-      throw error;
-    }
+    const response = await userService.updateUser(id, userData);
+    set((state) => ({
+      users: state.users.map(user => user._id === id ? response.user : user),
+    }));
+    return response;
   },
 
   // پاک کردن لیست کاربران

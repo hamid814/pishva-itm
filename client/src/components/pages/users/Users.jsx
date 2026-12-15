@@ -10,16 +10,6 @@ import { Input } from '@/components/ui/input';
 
 import EditUserSheet from '@/components/pages/users/EditUserSheet';
 
-const roleLabels = {
-  contractor: 'پیمانکار',
-  superuser: 'سوپریوزر',
-  boardmember: 'عضو هیئت مدیره',
-  admin: 'مدیر سیستم',
-  security: 'حراست',
-  employee: 'کارمند',
-  accountant: 'حسابدار',
-};
-
 const columns = [
   { key: 'contractNumber', label: 'شماره قرارداد', default: true },
   { key: 'name', label: 'نام و نام خانوادگی', default: true },
@@ -41,7 +31,9 @@ const defaultVisibleColumns = columns
   .map((column) => column.key);
 
 export default function Users() {
-  // Zustand
+  const account = useStore(state => state.user);
+  const roleLabels = Object.fromEntries(account.roleOptions.map(r => [r.code, r.name]));
+  const canCreate = account.permissions.some(p => ['users.create', 'contractors.create'].includes(p));
   const { users, pagination, usersLoading, usersError, fetchUsers } = useStore(
     useShallow((state) => ({
       users: state.users,
@@ -132,13 +124,13 @@ export default function Users() {
           <p className="text-muted-foreground">مدیریت کاربران نرم‌افزار</p>
         </div>
 
-        <Link
+        {canCreate && <Link
           href="/users/new"
           className="inline-flex h-9 items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground shadow-xs transition-colors hover:bg-primary/90"
         >
           <UserPlus className="ml-2 h-4 w-4" />
           کاربر جدید
-        </Link>
+        </Link>}
       </div>
 
       <div className="flex flex-col gap-3 md:flex-row">
@@ -275,8 +267,12 @@ export default function Users() {
                     {visibleColumnDefinitions.map((column) => {
                       let value = user[column.key];
 
+                      if (column.key === 'contractNumber' && user.contracts?.length) {
+                        value = user.contracts.map(c => c.contractNumber).join('، ');
+                      }
+
                       if (column.key === 'role') {
-                        value = roleLabels[user.role] || user.role;
+                        value = user.roles.map(code => roleLabels[code] || code).join('، ');
                       }
 
                       if (column.key === 'isActive') {
@@ -298,6 +294,7 @@ export default function Users() {
                       <Button
                         variant="ghost"
                         size="icon"
+                        disabled={!user.canEdit}
                         onClick={() => setSelectedUser(user)}
                         title="ویرایش کاربر"
                       >
@@ -341,13 +338,15 @@ export default function Users() {
           </Button>
         </div>
       </div>
-      <EditUserSheet
+      {selectedUser && <EditUserSheet
+        key={selectedUser._id}
         user={selectedUser}
-        open={!!selectedUser}
+        open
+        onSaved={handleRefresh}
         onOpenChange={(open) => {
-          if (!open) setSelectedUser(null);
+          if (!open) setSelectedUser(current => current === selectedUser ? null : current);
         }}
-      />
+      />}
     </div>
   );
 }

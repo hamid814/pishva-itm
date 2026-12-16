@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import { isValidJalaliDate } from '../utils/date.js';
 import { normalizeDigits } from '../utils/normalize.js';
+import { streetField } from './Street.js';
 
 export function parseContractNumber(value) {
   if (!['string', 'number'].includes(typeof value)) return null;
@@ -35,6 +36,7 @@ export const contractFields = {
   },
   businessType: { type: String, trim: true },
   address: { type: String, trim: true },
+  street: streetField(),
   plateNumber: { type: String, trim: true },
   contractStartDate: {
     type: String,

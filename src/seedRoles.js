@@ -2,6 +2,7 @@ import dotenv from 'dotenv';
 import mongoose from 'mongoose';
 import Role from './models/Role.js';
 import { defaultRoles } from './rbac.js';
+import { addWaterPermissions } from './utils/waterRoles.js';
 
 dotenv.config({ path: './config/config.env' });
 
@@ -21,7 +22,12 @@ try {
       { upsert: true, timestamps: false },
     );
   }
-  console.log('نقش‌های پایه بررسی شدند. نقش‌های موجود بدون تغییر ماندند.');
+  if (process.argv.includes('--water')) {
+    await addWaterPermissions();
+    console.log('مجوزهای آب و قبض به نقش‌های مربوط اضافه شدند.');
+  } else {
+    console.log('نقش‌های پایه بررسی شدند. نقش‌های موجود بدون تغییر ماندند.');
+  }
 } finally {
   await mongoose.disconnect();
 }

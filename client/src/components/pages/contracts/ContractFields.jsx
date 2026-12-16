@@ -1,5 +1,6 @@
 import AreaField from './AreaField';
 import ContractNumberField from './ContractNumberField';
+import ContractWater from './ContractWater';
 import { useId } from 'react';
 import * as picker from 'react-multi-date-picker';
 import persian from 'react-date-object/calendars/persian';
@@ -9,7 +10,7 @@ import { Label } from '@/components/ui/label';
 
 const DatePicker = picker.default.default ?? picker.default;
 
-export default function ContractFields({ value, onChange, editing = false, duplicate = false }) {
+export default function ContractFields({ value, onChange, editing = false, duplicate = false, owner }) {
   const prefix = useId();
   const set = (key, next) => onChange(prev => ({ ...prev, [key]: next }));
   const field = (key, label, props = {}) => (
@@ -39,6 +40,7 @@ export default function ContractFields({ value, onChange, editing = false, dupli
             ? date.format('YYYY-MM-DD').replace(/[۰-۹]/g, digit => '۰۱۲۳۴۵۶۷۸۹'.indexOf(digit))
             : '')} />
       </div>
+      {!editing && <ContractWater owner={owner} value={value.water} change={water => set('water', water)} />}
     </fieldset>
   );
 }

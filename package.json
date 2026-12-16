@@ -7,6 +7,12 @@
     "dev": "nodemon server.js",
     "seed:admin": "node src/seedAdmin.js",
     "seed:roles": "node src/seedRoles.js",
+    "seed:roles:water": "node src/seedRoles.js --water",
+    "seed:water:routes": "node src/seedWater.js routes",
+    "seed:water:subscriptions": "node src/seedWater.js subscriptions",
+    "seed:water:readings": "node src/seedWater.js readings",
+    "seed:water": "node src/seedWater.js",
+    "seed:services": "node src/seedServices.js",
     "seed:users": "node src/seedUsers.js"
   },
   "type": "module",
@@ -27,6 +33,7 @@
     "jsonwebtoken": "^9.0.3",
     "moment-jalaali": "^0.10.5",
     "mongoose": "^9.13.3",
-    "morgan": "^1.12.1"
+    "morgan": "^1.12.1",
+    "sharp": "^0.35.6"
   }
 }

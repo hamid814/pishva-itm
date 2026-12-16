@@ -26,7 +26,7 @@ function ContractDialog({ row, editing, close, saved }) {
     setError('');
     try {
       if (editing) await service.update(row.contractNumber, data);
-      else await service.create(selected.id, { ...data, contractNumber });
+      else await service.create(selected.id, { ...data, contractNumber, water: values.water });
       saved(editing ? row.contractNumber : contractNumber);
     } catch (err) {
       setError(err.message);
@@ -47,13 +47,13 @@ function ContractDialog({ row, editing, close, saved }) {
         </DialogHeader>
         {!row && selected && (
           <Button type="button" size="sm" variant="outline" className="w-fit" disabled={busy}
-            onClick={() => { setSelected(null); setError(''); }}>
+            onClick={() => { setSelected(null); setValues(prev => ({ ...prev, water: undefined })); setError(''); }}>
             تغییر مالک
           </Button>
         )}
         {!selected ? <OwnerPicker select={setSelected} /> : (
           <form className="space-y-6" onSubmit={submit}>
-            <ContractFields value={values} onChange={setValues} editing={editing} />
+            <ContractFields value={values} onChange={setValues} editing={editing} owner={selected.id} />
             {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
             <div className="flex justify-end gap-2">
               <Button type="button" variant="outline" onClick={close} disabled={busy}>انصراف</Button>

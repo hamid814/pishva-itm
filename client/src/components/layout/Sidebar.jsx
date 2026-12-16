@@ -1,11 +1,13 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { Link, useLocation } from 'wouter';
+import { useStore } from '@/store/store';
 
 import {
   PanelsTopLeft,
   Users,
   FileText,
   Wallet,
+  Droplets,
   Settings,
   ChevronDown,
   UserPlus,
@@ -14,7 +16,8 @@ import {
 
 export default function Sidebar({ collapsed }) {
   const [location] = useLocation();
-  const [usersOpen, setUsersOpen] = useState(false);
+  const canReadWater = useStore(state => state.user?.permissions?.includes('water.subscriptions.read'));
+  const [usersMenu, setUsersMenu] = useState(null);
 
   const isActive = (href) => {
     if (href === '/') return location === '/';
@@ -23,18 +26,15 @@ export default function Sidebar({ collapsed }) {
 
   const usersActive = location.startsWith('/users');
 
-  useEffect(() => {
-    if (usersActive) {
-      setUsersOpen(true);
-    }
-  }, [usersActive]);
+  const usersOpen = usersMenu?.location === location ? usersMenu.open : usersActive;
 
   const toggleUsers = () => {
-    setUsersOpen((prev) => !prev);
+    setUsersMenu({ location, open: !usersOpen });
   };
 
   const otherMenuItems = [
     { title: 'قراردادها', href: '/contracts', icon: FileText },
+    ...(canReadWater ? [{ title: 'مدیریت آب', href: '/water/subscriptions', icon: Droplets }] : []),
     { title: 'مالی', href: '/finance', icon: Wallet },
     { title: 'تنظیمات', href: '/settings', icon: Settings },
   ];
@@ -67,7 +67,7 @@ export default function Sidebar({ collapsed }) {
     >
       <nav
         className="
-          flex items-center justify-around p-2
+          flex items-center justify-around p-2 max-md:[&>*]:flex-1 max-md:[&_span]:text-[10px] max-md:[&>a]:px-0
           md:flex-col md:items-stretch md:justify-start md:gap-1 md:p-0
         "
       >
@@ -78,7 +78,7 @@ export default function Sidebar({ collapsed }) {
         </Link>
 
         {/* Users */}
-        <div className="relative w-full">
+        <div className="relative md:w-full">
           <button
             type="button"
             onClick={toggleUsers}
@@ -148,7 +148,8 @@ export default function Sidebar({ collapsed }) {
             <Link
               key={item.href}
               href={item.href}
-              className={menuClass(isActive(item.href))}
+              aria-label={item.title}
+              className={menuClass(isActive(item.href === '/water/subscriptions' ? '/water' : item.href))}
             >
               <Icon size={20} />
               <span className={collapsed ? 'md:hidden' : 'md:block'}>

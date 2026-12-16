@@ -1,5 +1,6 @@
 import User from '../models/User.js';
 import Contract, { contractFields } from '../models/Contract.js';
+import WaterSubscription from '../models/WaterSubscription.js';
 
 // Temporary adapter for embedded records until the data migration.
 const legacySchema = User.schema.clone();
@@ -47,11 +48,11 @@ export async function createAccount(data, input) {
   const contracts = rows.map(row => new Contract({
     ...contractData(row ?? {}), user: user._id,
   }));
-  await saveInitialContracts(user, contracts);
+  await saveInitialContracts(user, contracts, rows);
   return { user, contracts: contracts.map(c => c.toObject()) };
 }
 
-export async function saveInitialContracts(user, contracts) {
+export async function saveInitialContracts(user, contracts, rows = []) {
   await user.validate();
   for (const contract of contracts) await contract.validate();
   const numbers = contracts.map(contract => contract.contractNumber);
@@ -69,12 +70,20 @@ export async function saveInitialContracts(user, contracts) {
       code: 11000, keyPattern: { contractNumber: 1 }, keyValue: { contractNumber: number },
     });
   }
+  const subscriptions = contracts.flatMap((contract, index) => {
+    const fields = rows[index]?.water?.fields;
+    return fields ? [new WaterSubscription({ ...fields, contracts: [contract._id] })] : [];
+  });
   // Standalone MongoDB: compensate only writes from this request.
   try {
     await Contract.insertMany(contracts, { ordered: true });
+    for (const subscription of subscriptions) await subscription.save();
     await user.save();
   } catch (error) {
     if (!(await User.exists({ _id: user._id, role: 'contractor' }))) {
+      if (subscriptions.length) {
+        await WaterSubscription.deleteMany({ _id: { $in: subscriptions.map(s => s._id) } });
+      }
       await Contract.deleteMany({
         user: user._id, _id: { $in: contracts.map(c => c._id) },
       });
@@ -92,7 +101,27 @@ export async function addContract(user, data) {
   const contract = new Contract({ ...contractData(data), user: user._id });
   await contract.validate();
   await assertAvailable(contract.contractNumber);
-  return contract.save();
+  if (!data.water) return contract.save();
+  const subscription = data.water.id
+    ? await WaterSubscription.findById(data.water.id)
+    : new WaterSubscription(data.water.fields);
+  if (!subscription || (data.water.id && !await Contract.exists({
+    _id: { $in: subscription.contracts }, user: user._id,
+  }))) {
+    throw Object.assign(new Error('انشعاب انتخاب‌شده متعلق به این پیمانکار نیست.'), { code: 'WATER_CONFLICT' });
+  }
+  subscription.contracts.push(contract._id);
+  await contract.save();
+  try {
+    await subscription.save();
+  } catch (error) {
+    // If a write succeeded but the acknowledgement failed, keep its contract.
+    if (!await WaterSubscription.exists({ contracts: contract._id })) {
+      await Contract.deleteOne({ _id: contract._id, user: user._id, __v: contract.__v });
+    }
+    throw error;
+  }
+  return contract;
 }
 
 export async function saveAccountAndContract(user, contract) {

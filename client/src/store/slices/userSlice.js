@@ -95,7 +95,9 @@ const userSlice = (set) => ({
   updateUser: async (id, userData) => {
     const response = await userService.updateUser(id, userData);
     set((state) => ({
-      users: state.users.map(user => user._id === id ? response.user : user),
+      users: state.users.map((user) =>
+        user._id === id ? response.user : user,
+      ),
     }));
     return response;
   },

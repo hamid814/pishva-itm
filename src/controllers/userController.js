@@ -8,6 +8,8 @@ import { canManage, requestedRoles, roleCodes } from '../utils/userRoles.js';
 import { normalizeDigits } from '../utils/normalize.js';
 import { isValidJalaliDate } from '../utils/date.js';
 import mongoose from 'mongoose';
+import { hasPermission, permissions } from '../rbac.js';
+import { isId, subscriptionFields } from '../utils/subscriptionFields.js';
 
 // undefined means omitted, null means invalid.
 const parseBoolean = (value) => {
@@ -43,7 +45,22 @@ function readContacts({ contactInfo, contactInfoName, contactInfoPosition }, exi
   return rows.filter(row => fields.some(key => row[key]?.trim()));
 }
 
-function parseInitialContracts(body, role) {
+function parseWater(water, actor, allowExisting) {
+  if (water == null) return {};
+  const existing = water.mode === 'existing';
+  const permission = existing ? permissions.updateSubscriptions : permissions.createSubscriptions;
+  if (!hasPermission(actor, permission)) {
+    return { status: 403, problem: 'مجوز ثبت یا اتصال انشعاب را ندارید.' };
+  }
+  if (existing && allowExisting && isId(water.id)) return { water: { id: water.id } };
+  if (water.mode === 'new') {
+    const fields = subscriptionFields(water.fields);
+    if (fields && !fields.contracts) return { water: { fields } };
+  }
+  return { problem: 'اطلاعات انشعاب معتبر نیست.' };
+}
+
+function parseInitialContracts(body, role, actor) {
   // Keep accepting the previous single-contract payload.
   const rows = body.contracts === undefined
     ? (role === 'contractor' ? [body] : [])
@@ -71,7 +88,10 @@ function parseInitialContracts(body, role) {
     if (problem) return { problem: label + ' — ' + problem };
     numbers.add(contractNumber);
     const { area, contractStartDate, businessType, address, plateNumber } = row;
-    initialContracts.push({ contractNumber, area, contractStartDate, businessType, address, plateNumber });
+    const parsed = parseWater(row.water, actor, false);
+    if (parsed.problem) return parsed;
+    initialContracts.push({ contractNumber, area, contractStartDate, businessType, address, plateNumber,
+      water: parsed.water });
   }
   return { initialContracts };
 }
@@ -119,8 +139,8 @@ export const createUser = async (req, res) => {
       });
     }
 
-    const { initialContracts, problem } = parseInitialContracts(req.body, role);
-    if (problem) return res.status(400).json({ ok: false, message: problem });
+    const { initialContracts, problem, status } = parseInitialContracts(req.body, role, req.actorRoles);
+    if (problem) return res.status(status ?? 400).json({ ok: false, message: problem });
 
     // Check duplicate phone number
     const existingUser = await User.findOne({ phoneNumber });
@@ -310,12 +330,15 @@ export const createAdditionalContract = async (req, res) => {
       return res.status(403).json({ message: 'اجازه افزودن قرارداد به این حساب را ندارید.' });
     }
     const { contractNumber, area, address, businessType, plateNumber, contractStartDate } = req.body;
+    const parsed = parseWater(req.body.water, req.actorRoles, true);
+    if (parsed.problem) return res.status(parsed.status ?? 400).json({ message: parsed.problem });
     const contract = await addContract(user, {
-      contractNumber, area, address, businessType, plateNumber, contractStartDate,
+      contractNumber, area, address, businessType, plateNumber, contractStartDate, water: parsed.water,
     });
     return res.status(201).json({ contract });
   } catch (error) {
-    if (error.code === 'LEGACY_CONTRACT') return res.status(409).json({ message: error.message });
+    if (error.code === 'LEGACY_CONTRACT' || error.code === 'WATER_CONFLICT') return res.status(409).json({ message: error.message });
+    if (error.name === 'VersionError') return res.status(409).json({ message: 'انشعاب تغییر کرده است. دوباره تلاش کنید.' });
     if (error.code === 11000) return res.status(409).json({ message: 'شماره قرارداد تکراری است.' });
     if (error.name === 'ValidationError') return res.status(400).json({ message: error.message });
     return res.status(500).json({ message: 'ثبت قرارداد انجام نشد.' });
@@ -393,12 +416,14 @@ export const updateUser = async (req, res) => {
       ? await Contract.find({ user: user._id }).sort({ contractNumber: 1 })
       : [];
     const initializing = addingContractor && !user.contractNumber && !contracts.length;
+    let initialRows;
     if (initializing) {
       if (req.body.contractId !== undefined) {
         return res.status(400).json({ message: 'برای ثبت قرارداد جدید شناسه قرارداد ارسال نکنید.' });
       }
-      const { initialContracts, problem } = parseInitialContracts(req.body, 'contractor');
-      if (problem) return res.status(400).json({ ok: false, message: problem });
+      const { initialContracts, problem, status } = parseInitialContracts(req.body, 'contractor', req.actorRoles);
+      if (problem) return res.status(status ?? 400).json({ ok: false, message: problem });
+      initialRows = initialContracts;
       contracts.push(...initialContracts.map(row => new Contract({ ...row, user: user._id })));
     } else if (req.body.contracts !== undefined) {
       return res.status(400).json({ message: 'ثبت گروهی قرارداد فقط هنگام افزودن نقش پیمانکار مجاز است.' });
@@ -476,7 +501,7 @@ export const updateUser = async (req, res) => {
     }
     await user.validate();
     if (initializing) {
-      await saveInitialContracts(user, contracts);
+      await saveInitialContracts(user, contracts, initialRows);
     } else if (contract?.isModified()) {
       await contract.validate();
       await saveAccountAndContract(user, contract);

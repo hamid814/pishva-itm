@@ -5,7 +5,7 @@ import { canManage } from '../utils/userRoles.js';
 import { normalizeDigits } from '../utils/normalize.js';
 
 const editable = ['area', 'address', 'plateNumber', 'businessType', 'contractStartDate'];
-const fields = Object.fromEntries(['contractNumber', ...editable].map(key => [key, 1]));
+const fields = Object.fromEntries(['contractNumber', 'street', ...editable].map(key => [key, 1]));
 const ownerFields = { naturalOrLegal: 1, isActive: 1, name: 1, role: 1, roles: 1, phoneNumber: 1, nationalId: 1 };
 
 export async function checkContractNumber(req, res) {
@@ -83,6 +83,17 @@ export async function listContracts(req, res) {
       { 'owner.name': literal }, { 'owner.phoneNumber': literal },
       { 'owner.nationalId': literal }, { contractNumber: parseContractNumber(term) },
     ] } });
+  }
+  if (req.query.withoutWater === 'true') {
+    pipeline.push(
+      { $match: { embedded: { $ne: true } } },
+      { $lookup: {
+        from: 'watersubscriptions', localField: '_id', foreignField: 'contracts',
+        pipeline: [{ $project: { _id: 1 } }], as: 'water',
+      } },
+      { $match: { 'water.0': { $exists: false } } },
+      { $unset: 'water' },
+    );
   }
   pipeline.push({ $facet: {
     items: [{ $sort: { contractNumber: 1 } }, { $skip: (page - 1) * limit }, { $limit: limit }],

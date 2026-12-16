@@ -20,10 +20,12 @@ import {
 } from 'lucide-react';
 
 import { useStore } from '@/store/store';
+import StreetSettings from './StreetSettings';
 
 const sections = [
   { id: 'general', title: 'عمومی', icon: Settings },
   { id: 'company', title: 'اطلاعات شرکت', icon: Building2 },
+  { id: 'streets', title: 'خیابان‌ها', icon: MapPin },
   { id: 'account', title: 'حساب کاربری', icon: User },
   { id: 'notifications', title: 'اعلان‌ها', icon: Bell },
   { id: 'security', title: 'امنیت', icon: ShieldCheck },
@@ -87,6 +89,8 @@ function Field({ label, value, icon: Icon }) {
 export default function SettingsPage() {
   const [activeSection, setActiveSection] = useState('general');
   const theme = useStore((state) => state.theme);
+  const canManageStreets = useStore(({ user }) => user?.roles?.includes('superuser') &&
+    user.roleOptions?.some(role => role.code === 'superuser' && role.isActive));
   const setTheme = useStore((state) => state.setTheme);
 
   const save = () => {
@@ -108,6 +112,7 @@ export default function SettingsPage() {
         <div className="lg:col-span-1">
           <div className="rounded-2xl border bg-card p-3 space-y-1">
             {sections.map((section) => {
+              if (section.id === 'streets' && !canManageStreets) return null;
               const Icon = section.icon;
               const active = activeSection === section.id;
 
@@ -349,8 +354,8 @@ export default function SettingsPage() {
             </>
           )}
 
-          {/* Save */}
-          <div className="flex justify-end mt-8 pt-5 border-t">
+          {activeSection === 'streets' && canManageStreets && <StreetSettings />}
+          {activeSection !== 'streets' && <div className="flex justify-end mt-8 pt-5 border-t">
             <button
               onClick={save}
               className="flex items-center gap-2 rounded-xl bg-primary text-primary-foreground px-5 py-2.5 text-sm font-medium hover:opacity-90 transition"
@@ -358,7 +363,7 @@ export default function SettingsPage() {
               <Save size={17} />
               ذخیره تنظیمات
             </button>
-          </div>
+          </div>}
         </div>
       </div>
     </div>

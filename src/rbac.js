@@ -59,7 +59,7 @@ export const defaultRoles = [
       permissions.cancelBills,
     ],
   },
-  { code: 'contractor', name: 'پیمانکار', permissions: [] },
+  { code: 'contractor', name: 'طرف قرارداد', permissions: [] },
   { code: 'boardmember', name: 'عضو هیئت مدیره', permissions: [...waterReports] },
   { code: 'security', name: 'حراست', permissions: [] },
   { code: 'employee', name: 'کارمند', permissions: [] },

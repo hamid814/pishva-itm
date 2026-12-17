@@ -85,7 +85,7 @@ schema.pre('validate', async function () {
   }
   const contracts = await Contract.find({ _id: { $in: ids } }).select('user').lean();
   if (contracts.length !== ids.length || new Set(contracts.map(c => String(c.user))).size !== 1) {
-    this.invalidate('contracts', 'قراردادها باید موجود و متعلق به یک پیمانکار باشند.');
+    this.invalidate('contracts', 'قراردادها باید موجود و متعلق به یک طرف قرارداد باشند.');
   }
 });
 

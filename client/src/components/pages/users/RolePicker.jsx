@@ -31,7 +31,7 @@ export default function RolePicker({ value, onChange, editing = false, ownsContr
       </div>
       {editing && ownsContract && (
         <p className="text-xs text-muted-foreground">
-          تا وقتی کاربر مالک قرارداد است، نقش پیمانکار قابل حذف نیست.
+          تا وقتی کاربر مالک قرارداد است، نقش طرف قرارداد قابل حذف نیست.
         </p>
       )}
     </fieldset>

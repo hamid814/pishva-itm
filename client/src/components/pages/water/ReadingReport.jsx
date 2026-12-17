@@ -82,7 +82,7 @@ export default function ReadingReport() {
       </div>
       {!rows.length ? <p>انشعابی با این شرایط پیدا نشد.</p> : <div className="overflow-x-auto rounded-xl border">
         <table className={table}>
-          <thead className="bg-muted"><tr><th>پیمانکار و قرارداد</th><th>خیابان</th><th>آخرین قرائت تا امروز</th><th>بازدیدهای بازه</th></tr></thead>
+          <thead className="bg-muted"><tr><th>طرف قرارداد و قرارداد</th><th>خیابان</th><th>آخرین قرائت تا امروز</th><th>بازدیدهای بازه</th></tr></thead>
           <tbody className="divide-y">{rows.map(r => <tr key={r.id}>
             <td>{r.owner}<p>{r.contracts.join('، ')}</p></td><td>{r.street}</td>
             <td>{r.last ? <><bdi>{r.last}</bdi> · {fmt(r.elapsed)} روز پیش</> : 'بدون سابقه'}</td>

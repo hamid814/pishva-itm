@@ -74,7 +74,7 @@ export default function ManualBill({ id, canIssue, setBusy }) {
         <p>{fmt(l.quantity)} {l.unit} · نرخ {fmt(l.rate)} · مبلغ {fmt(l.amount)} · مالیات {fmt(l.tax)}</p>
       </div>)}
       <p>قبل از مالیات {fmt(preview.subtotal)} · مالیات {fmt(preview.tax)}</p>
-      <p className="text-muted-foreground">مانده قبلی آب پیمانکار (جدا از قبض جاری) · {fmt(preview.previousBalance)}</p>
+      <p className="text-muted-foreground">مانده قبلی آب طرف قرارداد (جدا از قبض جاری) · {fmt(preview.previousBalance)}</p>
       <strong className="block">{preview.total < 0 ? 'بستانکاری این تسویه' : 'مبلغ این قبض'} {fmt(Math.abs(preview.total))} ریال</strong>
       {!preview.number && <Button onClick={() => submit(true)}>تأیید و صدور نهایی قبض</Button>}
     </section>}

@@ -31,7 +31,7 @@ export default function WaterBillForm({ busy, setBusy }) {
           event.preventDefault();
           setFilters({ page: 1, search: search.trim() });
         }}>
-          <Input aria-label="جست‌وجوی انشعاب" placeholder="نام پیمانکار، شماره قرارداد، پلاک یا سریال کنتور"
+          <Input aria-label="جست‌وجوی انشعاب" placeholder="نام طرف قرارداد، شماره قرارداد، پلاک یا سریال کنتور"
             value={search} onChange={event => setSearch(event.target.value)} />
           <Button type="submit">جست‌وجو</Button>
         </form>

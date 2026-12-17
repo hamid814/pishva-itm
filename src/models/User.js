@@ -144,7 +144,7 @@ UserSchema.pre('save', async function () {
   const ownsContract = !!this.get('contractNumber') ||
     (!this.isNew || contractor) && !!(await Contract.exists({ user: this._id }));
   if (contractor !== (this.role === 'contractor') || contractor !== ownsContract) {
-    throw this.invalidate('roles', 'نقش پیمانکار و مالکیت قرارداد باید هم‌زمان برقرار باشند.');
+    throw this.invalidate('roles', 'نقش طرف قرارداد و مالکیت قرارداد باید هم‌زمان برقرار باشند.');
   }
 });
 

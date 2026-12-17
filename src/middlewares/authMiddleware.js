@@ -34,7 +34,7 @@ export const protect = async (req, res, next) => {
     }
 
     req.user = user;
-    req.roleCatalog = await Role.find().lean();
+    req.roleCatalog = await Role.catalog();
     req.actorRoles = assignedRoles(user, req.roleCatalog);
 
     next();

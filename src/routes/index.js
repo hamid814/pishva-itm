@@ -12,6 +12,7 @@ import express from 'express';
 
 import authRoutes from './authRoutes.js';
 import userRoutes from './userRoutes.js';
+import { listRoles, saveRole } from '../controllers/roleController.js';
 import { protect, requirePasswordChanged, authorize } from '../middlewares/authMiddleware.js';
 import { permissions as p } from '../rbac.js';
 import { createReading, listReadings, getReadingPhoto, reviseReading } from '../controllers/waterReadingController.js';
@@ -40,6 +41,9 @@ router.get('/health', (req, res) => {
 
 router.use('/auth', authRoutes);
 router.use('/users', userRoutes);
+router.get('/roles', protect, requirePasswordChanged, superuserOnly, listRoles);
+router.post('/roles', protect, requirePasswordChanged, superuserOnly, saveRole);
+router.put('/roles/:id', protect, requirePasswordChanged, superuserOnly, saveRole);
 router.get('/bank-accounts', protect, requirePasswordChanged, superuserOnly, listAccounts);
 router.post('/bank-accounts', protect, requirePasswordChanged, superuserOnly, saveAccount);
 router.put('/bank-accounts/:id', protect, requirePasswordChanged, superuserOnly, saveAccount);

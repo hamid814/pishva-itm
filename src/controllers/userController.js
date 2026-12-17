@@ -66,10 +66,10 @@ function parseInitialContracts(body, role, actor) {
     ? (role === 'contractor' ? [body] : [])
     : body.contracts;
   if (!Array.isArray(rows) || (role === 'contractor' && !rows.length)) {
-    return { problem: 'برای پیمانکار حداقل یک قرارداد ثبت کنید.' };
+    return { problem: 'برای طرف قرارداد حداقل یک قرارداد ثبت کنید.' };
   }
   if (role !== 'contractor' && rows.length) {
-    return { problem: 'ثبت قرارداد نیازمند نقش پیمانکار است.' };
+    return { problem: 'ثبت قرارداد نیازمند نقش طرف قرارداد است.' };
   }
   const initialContracts = [];
   const numbers = new Set();
@@ -389,7 +389,7 @@ export const updateUser = async (req, res) => {
       }
       if (wasContractor && assignment.role !== 'contractor' &&
           (user.contractNumber || await Contract.exists({ user: user._id }))) {
-        return res.status(409).json({ message: 'تا زمانی که کاربر مالک قرارداد است، حذف نقش پیمانکار ممکن نیست.' });
+        return res.status(409).json({ message: 'تا زمانی که کاربر مالک قرارداد است، حذف نقش طرف قرارداد ممکن نیست.' });
       }
       user.set(assignment);
     }
@@ -426,7 +426,7 @@ export const updateUser = async (req, res) => {
       initialRows = initialContracts;
       contracts.push(...initialContracts.map(row => new Contract({ ...row, user: user._id })));
     } else if (req.body.contracts !== undefined) {
-      return res.status(400).json({ message: 'ثبت گروهی قرارداد فقط هنگام افزودن نقش پیمانکار مجاز است.' });
+      return res.status(400).json({ message: 'ثبت گروهی قرارداد فقط هنگام افزودن نقش طرف قرارداد مجاز است.' });
     }
     const changingContract = [area, contractNumber, businessType, address, plateNumber, contractStartDate]
       .some(value => value !== undefined);

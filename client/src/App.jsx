@@ -10,6 +10,7 @@ import Login from '@/components/pages/auth/Login.jsx';
 
 import Dashboard from './components/pages/Dashboard';
 import Users from './components/pages/users/Users';
+import Roles from './components/pages/users/Roles';
 import Contracts, { CreateContract } from './components/pages/contracts/Contracts';
 import Subscriptions, { CreateSubscription } from './components/pages/water/Subscriptions';
 import Anomalies from './components/pages/water/Anomalies';
@@ -53,6 +54,7 @@ export default function App() {
                   <Switch>
                     <Route path="/" component={Dashboard} />
                     <Route path="/users/new" component={CreateUser} />
+                    <Route path="/users/roles" component={Roles} />
                     <Route path="/users" component={Users} />
                     <Route path="/contracts/new" component={CreateContract} />
                     <Route path="/contracts" component={Contracts} />

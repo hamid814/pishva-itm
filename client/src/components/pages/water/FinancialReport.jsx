@@ -10,7 +10,7 @@ const load = (params, signal) => api('/water/reports/financial?' + new URLSearch
 const fmt = n => n.toLocaleString('fa-IR', { maximumFractionDigits: 2 });
 const modes = { debtors: 'بدهکاران', active: 'قبض‌های معتبر', overdue: 'سررسید گذشته',
   estimated: 'علی‌الحساب معتبر', cancelled: 'باطل‌شده', unbilled: 'مصرف بدون قبض' };
-const labels = { issued: 'مبلغ صادرشده با مالیات', paid: 'وصولی تخصیص‌یافته', debt: 'مطالبات پیمانکاران',
+const labels = { issued: 'مبلغ صادرشده با مالیات', paid: 'وصولی تخصیص‌یافته', debt: 'مطالبات طرف‌های قرارداد',
   overdue: 'مانده قبوض سررسیدگذشته', fees: 'آبونمان صادرشده', feesPaid: 'آبونمان دریافتی',
   tax: 'مالیات صادرشده', taxPaid: 'مالیات دریافتی', credit: 'مانده بستانکار قبوض' };
 
@@ -18,9 +18,9 @@ function Details({ data }) {
   const [mode, setMode] = useState('debtors');
   const [search, setSearch] = useState('');
   const gaps = mode === 'unbilled', debtors = mode === 'debtors';
-  const headers = gaps ? ['پیمانکار', 'قراردادها', 'اولین شروع', 'آخرین قرائت بازه', 'تعداد بازه دارای کسری'] :
-    debtors ? ['پیمانکار', 'بدهی خالص', 'مانده قبوض سررسیدگذشته'] :
-      ['پیمانکار', 'شماره قبض', 'نوع', 'صدور', 'سررسید', 'مبلغ آب', 'وصولی', 'مانده'];
+  const headers = gaps ? ['طرف قرارداد', 'قراردادها', 'اولین شروع', 'آخرین قرائت بازه', 'تعداد بازه دارای کسری'] :
+    debtors ? ['طرف قرارداد', 'بدهی خالص', 'مانده قبوض سررسیدگذشته'] :
+      ['طرف قرارداد', 'شماره قبض', 'نوع', 'صدور', 'سررسید', 'مبلغ آب', 'وصولی', 'مانده'];
   const rows = gaps ? data.unbilled : debtors ? data.debtors : data.invoices.filter(r =>
     mode === 'cancelled' ? r.cancelled : !r.cancelled && (mode === 'active' || r[mode]));
   const filtered = rows.filter(r => [r.name, r.number, ...(r.numbers ?? [])].join(' ').toLowerCase()
@@ -30,7 +30,7 @@ function Details({ data }) {
       <select aria-label="نوع گزارش" className={selectClass} value={mode} onChange={e => { setMode(e.target.value); setSearch(''); }}>
         {Object.entries(modes).map(([v, title]) => <option key={v} value={v}>{title}</option>)}
       </select>
-      <Input value={search} onChange={e => setSearch(e.target.value)} placeholder={gaps ? 'پیمانکار یا قرارداد' : debtors ? 'پیمانکار' : 'پیمانکار یا شماره قبض'} />
+      <Input value={search} onChange={e => setSearch(e.target.value)} placeholder={gaps ? 'طرف قرارداد یا قرارداد' : debtors ? 'طرف قرارداد' : 'طرف قرارداد یا شماره قبض'} />
       <strong>{modes[mode]} · {fmt(filtered.length)} مورد</strong>
     </div>
     {gaps && <p>این فهرست مستقل از تاریخ صدور است. هر فاصله بین دو قرائت واقعی با مصرف مثبت که بخشی از آن قبض معتبر ندارد یک بار شمرده می‌شود.</p>}

@@ -92,7 +92,7 @@ async function resolveSources(bill) {
     for (const id of item.contracts) ids.add(String(id));
   }
   const count = await Contract.countDocuments({ _id: { $in: [...ids] }, user: bill.contractor });
-  if (count !== ids.size) throw new Error('تمام قراردادها باید متعلق به پیمانکار قبض باشند.');
+  if (count !== ids.size) throw new Error('تمام قراردادها باید متعلق به طرف قرارداد قبض باشند.');
   for (const item of bill.lines) {
     item.deduction = 0;
     item.deductedTax = 0;

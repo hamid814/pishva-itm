@@ -272,7 +272,7 @@ export default function CreateUser() {
                 <div className="border-t" />
 
                 <div className="space-y-4">
-                  <h3 className="font-semibold text-sm">اطلاعات پیمانکار</h3>
+                  <h3 className="font-semibold text-sm">اطلاعات طرف قرارداد</h3>
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div className={fieldClass}>

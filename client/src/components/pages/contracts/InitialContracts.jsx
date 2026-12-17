@@ -4,7 +4,7 @@ import ContractFields from './ContractFields';
 
 export default function InitialContracts({ contracts, setContracts, onRemove }) {
   return (
-    <section className="space-y-4" aria-label="قراردادهای پیمانکار">
+    <section className="space-y-4" aria-label="قراردادهای طرف قرارداد">
       {contracts.map(({ id, data }, index) => (
         <div key={id} className="space-y-4 rounded-xl border bg-muted/20 p-4">
           <div className="flex items-center justify-between">

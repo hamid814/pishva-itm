@@ -202,7 +202,7 @@ export default function EditUserSheet({ user, open, onOpenChange, onSaved }) {
 
           {needsContracts && (
             <p className="text-sm text-muted-foreground">
-              برای افزودن نقش پیمانکار، شماره و مساحت حداقل یک قرارداد را وارد کنید.
+              برای افزودن نقش طرف قرارداد، شماره و مساحت حداقل یک قرارداد را وارد کنید.
             </p>
           )}
 

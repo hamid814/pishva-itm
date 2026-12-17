@@ -37,7 +37,7 @@ async function user(code, index, name) {
 
 async function setup() {
   await seedServices();
-  await user('contractor', 1, 'پیمانکار نمونه مالی');
+  await user('contractor', 1, 'طرف قرارداد نمونه مالی');
   await user('accountant', 2, 'حسابدار نمونه مالی');
   const contract = await Contract.findOne({ contractNumber: 980001, user: contractor });
   const service = await Service.findOne({ code: 'charge', isActive: true });

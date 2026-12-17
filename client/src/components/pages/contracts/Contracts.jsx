@@ -36,7 +36,7 @@ function ContractForm({ row, editing, close, saved }) {
     }
   }
 
-  const description = <>{selected ? 'مالک قرارداد ـ ' + selected.name : 'مالک قرارداد را از میان پیمانکارها انتخاب کنید.'}
+  const description = <>{selected ? 'مالک قرارداد ـ ' + selected.name : 'مالک قرارداد را از میان طرف‌های قرارداد انتخاب کنید.'}
             {selected?.phoneNumber && <bdi className="ms-2">{selected.phoneNumber}</bdi>}</>;
   const fields = (
     <>
@@ -185,7 +185,7 @@ function ContractList({ owner, accountId }) {
         <div>
           <h1 className="text-2xl font-bold">مدیریت قراردادها</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            {owner ? 'قراردادهای مالک انتخاب‌شده' : 'اولین قرارداد هنگام ثبت نقش پیمانکار ایجاد می‌شود.'}
+            {owner ? 'قراردادهای مالک انتخاب‌شده' : 'اولین قرارداد هنگام ثبت نقش طرف قرارداد ایجاد می‌شود.'}
           </p>
         </div>
         <div className="flex items-center gap-3">

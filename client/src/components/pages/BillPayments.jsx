@@ -46,7 +46,7 @@ function Payments({ bill, changed }) {
   if (!data) return <p>در حال دریافت پرداخت‌ها…</p>;
   return <fieldset disabled={busy} className="min-w-0 space-y-3">
     <p className="rounded-lg bg-amber-500/10 p-2">پرداخت‌ها تا زمان تخصیص به ردیف‌ها از مانده قبض کسر نمی‌شوند.</p>
-    <p>اعتبار تخصیص‌نیافته پیمانکار {fmt(data.credit)} ریال</p>
+    <p>اعتبار تخصیص‌نیافته طرف قرارداد {fmt(data.credit)} ریال</p>
     {notice && <p role="status">{notice}</p>}
     {payable && (data.accounts.length ? <Entry accounts={data.accounts} submit={submit} /> :
       <p>برای ثبت پرداخت، سوپریوزر باید در تنظیمات یک حساب بانکی فعال تعریف کند.</p>)}

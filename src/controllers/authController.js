@@ -47,7 +47,7 @@ export const login = async (req, res) => {
       });
     }
 
-    const catalog = await Role.find().lean();
+    const catalog = await Role.catalog();
     const roles = assignedRoles(user, catalog);
     const token = user.getSignedJwtToken();
 

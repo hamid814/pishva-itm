@@ -103,7 +103,7 @@ function Entry({ estimate }) {
           <option value="">همه خیابان‌ها</option>
           {streets.data?.streets.map(s => <option key={s._id} value={s._id}>{s.name}</option>)}
         </select>
-        <Input name="search" defaultValue={filters.search} maxLength={150} placeholder="پیمانکار، قرارداد، پلاک یا سریال" />
+        <Input name="search" defaultValue={filters.search} maxLength={150} placeholder="طرف قرارداد، قرارداد، پلاک یا سریال" />
         <Button type="submit" variant="outline">جست‌وجو</Button>
       </form>
       {streets.error && <Button variant="link" onClick={streets.reload}>دریافت مجدد خیابان‌ها</Button>}

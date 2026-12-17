@@ -138,6 +138,9 @@ export default function Sidebar({ collapsed }) {
   const userSubItems = [
     { title: 'ساخت کاربر جدید', href: '/users/new', icon: PlusCircle },
     { title: 'لیست کاربران', href: '/users', icon: List },
+    ...(activeRole('superuser')
+      ? [{ title: 'نقش‌ها و دسترسی‌ها', href: '/users/roles', icon: Users }]
+      : []),
   ];
 
   const menuClass = (active) =>
@@ -147,7 +150,7 @@ export default function Sidebar({ collapsed }) {
     md:justify-start
     ${
       active
-        ? 'bg-primary text-primary-foreground font-medium'
+        ? 'bg-primary/95 dark:bg-primary text-primary-foreground font-medium'
         : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'
     }`;
 

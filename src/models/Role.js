@@ -24,4 +24,14 @@ const roleSchema = new mongoose.Schema({
   isActive: { type: Boolean, required: true, default: true },
 }, { timestamps: true });
 
+roleSchema.statics.catalog = async function () {
+  const roles = await this.find().lean();
+  for (const role of roles) {
+    if (role.code === 'contractor' && role.name === 'پیمانکار') {
+      role.name = 'طرف قرارداد';
+    }
+  }
+  return roles;
+};
+
 export default mongoose.model('Role', roleSchema);

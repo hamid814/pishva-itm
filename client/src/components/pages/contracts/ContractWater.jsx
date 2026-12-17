@@ -25,10 +25,10 @@ function ExistingBranch({ owner, value, change }) {
     setPage(next);
   }
   return <>
-    <label>انشعاب پیمانکار *
+    <label>انشعاب طرف قرارداد *
       <select className={selectClass} required value={value.id || ''}
         onChange={e => change({ mode: 'existing', id: e.target.value })}>
-        <option value="">{data ? data.subscriptions.length ? 'انتخاب انشعاب' : 'این پیمانکار انشعابی ندارد' : 'انتخاب انشعاب'}</option>
+        <option value="">{data ? data.subscriptions.length ? 'انتخاب انشعاب' : 'این طرف قرارداد انشعابی ندارد' : 'انتخاب انشعاب'}</option>
         {data?.subscriptions.map(row => <option key={row._id} value={row._id}>
           {row.street?.name} · ترتیب {fa(row.readingOrder)} · قرارداد {numbers(row)}
         </option>)}
@@ -56,7 +56,7 @@ export default function ContractWater({ owner, value, change }) {
           onChange={e => change(e.target.value ? { mode: e.target.value, fields: {} } : undefined)}>
           <option value="">بدون انشعاب</option>
           {create && <option value="new">ایجاد انشعاب جدید</option>}
-          {attach && <option value="existing">اتصال به انشعاب موجود پیمانکار</option>}
+          {attach && <option value="existing">اتصال به انشعاب موجود طرف قرارداد</option>}
         </select>
       </label>
       {value?.mode === 'new' && <NewBranch value={value} change={change} />}

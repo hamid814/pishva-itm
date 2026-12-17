@@ -66,7 +66,7 @@ export default function Cheques() {
       <Button variant="ghost" onClick={reload}>به‌روزرسانی</Button>
     </div>
     <div className="grid gap-3 sm:grid-cols-2">
-      <Input value={term} onChange={e => setTerm(e.target.value)} placeholder="پیمانکار، شماره چک یا قبض" />
+      <Input value={term} onChange={e => setTerm(e.target.value)} placeholder="طرف قرارداد، شماره چک یا قبض" />
       <select aria-label="وضعیت چک" className={selectClass} value={filter} onChange={e => setFilter(e.target.value)}>
         <option value="">همه چک‌ها</option>
         {Object.entries({ ...states, late: 'سررسید گذشته', near: 'نزدیک سررسید' }).map(([key, title]) =>

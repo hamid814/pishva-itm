@@ -71,7 +71,7 @@ export default function ConsumptionReport() {
       <select aria-label="فعالیت" className={selectClass} value={activity} onChange={e => setActivity(e.target.value)}>
         <option value="">همه فعالیت‌ها</option>{options('activity')}
       </select>
-      <Input value={search} onChange={e => setSearch(e.target.value)} placeholder="نام پیمانکار یا شماره قرارداد" />
+      <Input value={search} onChange={e => setSearch(e.target.value)} placeholder="نام طرف قرارداد یا شماره قرارداد" />
     </form>
     {error ? <p role="alert">{error} <Button variant="link" onClick={reload}>تلاش مجدد</Button></p> : !data ?
       <p>در حال محاسبه…</p> : <>
@@ -108,7 +108,7 @@ export default function ConsumptionReport() {
       <p>انشعاب مشترک یک بار با همه قراردادهایش نمایش داده می‌شود. برای مصرف به‌ازای هر مترمربع، مجموع مساحت قراردادها ملاک است.</p>
       <div className="overflow-x-auto rounded-xl border">
         <table className="w-full whitespace-nowrap text-right [&_td]:p-3 [&_th]:p-3">
-          <thead className="bg-muted"><tr>{['پیمانکار و قراردادها', 'خیابان و فعالیت', 'روزهای دارای داده', 'مصرف', 'روزانه', 'به‌ازای مترمربع', 'دوره قبل'].map(h => <th key={h}>{h}</th>)}</tr></thead>
+          <thead className="bg-muted"><tr>{['طرف قرارداد و قراردادها', 'خیابان و فعالیت', 'روزهای دارای داده', 'مصرف', 'روزانه', 'به‌ازای مترمربع', 'دوره قبل'].map(h => <th key={h}>{h}</th>)}</tr></thead>
           <tbody className="divide-y">{[...covered, ...rows.filter(r => !r.covered)].map(r => <tr key={r.id}>
             <td>{r.contractor}<p>{r.contracts.join('، ')}</p>
               {!!r.covered && <details><summary className="cursor-pointer text-teal-600">روند ماهانه</summary><Chart rows={[r]} group="month" /></details>}

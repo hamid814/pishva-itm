@@ -75,7 +75,7 @@ function List({ can }) {
       </header>
       <section className="space-y-3 rounded-xl border bg-card p-4">
         <form className="flex gap-2" onSubmit={e => { e.preventDefault(); change('search', search.trim()); }}>
-          <Input aria-label="جست‌وجوی انشعاب" placeholder="نام پیمانکار، شماره قرارداد، پلاک یا سریال کنتور"
+          <Input aria-label="جست‌وجوی انشعاب" placeholder="نام طرف قرارداد، شماره قرارداد، پلاک یا سریال کنتور"
             maxLength={150} value={search} onChange={e => setSearch(e.target.value)} />
           <Button type="submit" size="lg"><Search />جست‌وجو</Button>
         </form>
@@ -96,7 +96,7 @@ function List({ can }) {
           <div className="overflow-x-auto">
             <table className="w-full whitespace-nowrap text-right [&_td]:p-3 [&_th]:p-3">
               <thead className="bg-muted text-xs text-muted-foreground"><tr>
-                {['پیمانکار و قرارداد', 'خیابان و ترتیب', 'قطر', 'کنتور', 'وضعیت آب', 'آخرین قرائت', 'عملیات'].map(title =>
+                {['طرف قرارداد و قرارداد', 'خیابان و ترتیب', 'قطر', 'کنتور', 'وضعیت آب', 'آخرین قرائت', 'عملیات'].map(title =>
                   <th key={title}>{title}</th>)}
               </tr></thead>
               <tbody className="divide-y">

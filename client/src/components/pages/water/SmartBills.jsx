@@ -112,7 +112,7 @@ function Batch({ manage }) {
           <option value="">همه خیابان‌ها</option>
           {streets.data?.streets.map(s => <option key={s._id} value={s._id}>{s.name}</option>)}
         </select>
-        <Input name="search" maxLength={150} placeholder="پیمانکار، پلاک یا شماره قرارداد" />
+        <Input name="search" maxLength={150} placeholder="طرف قرارداد، پلاک یا شماره قرارداد" />
         <Button type="submit" variant="outline">جست‌وجو</Button>
       </form>
       {streets.error && <Button variant="link" onClick={streets.reload}>دریافت مجدد خیابان‌ها</Button>}
@@ -170,7 +170,7 @@ function Batch({ manage }) {
           {chosen.length > 0 && <section className="flex flex-wrap items-center gap-3 rounded-xl border p-3">
             <strong>{fmt(chosen.length)} قبض · مجموع {fmt(total)} ریال</strong>
             {!confirm ? <Button onClick={() => setConfirm(true)}>صدور انتخاب‌شده‌ها</Button> : <>
-              <p>با سررسید <bdi>{dueOn}</bdi> در حساب پیمانکاران ثبت شود؟</p>
+              <p>با سررسید <bdi>{dueOn}</bdi> در حساب طرف‌های قرارداد ثبت شود؟</p>
               <Button onClick={() => calculate(true)}>تأیید نهایی صدور</Button>
               <Button variant="outline" onClick={() => setConfirm(false)}>انصراف</Button>
             </>}

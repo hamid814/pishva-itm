@@ -33,7 +33,7 @@ export default function Receipts({ inbox = false }) {
     } finally { setBusy(false); }
   }
   return <section dir="rtl" className="max-w-3xl space-y-4 text-sm">
-    <h1 className="text-xl font-bold">{inbox ? 'بررسی رسیدهای پیمانکاران' : 'قبوض و رسیدهای من'}</h1>
+    <h1 className="text-xl font-bold">{inbox ? 'بررسی رسیدهای طرف‌های قرارداد' : 'قبوض و رسیدهای من'}</h1>
     {notice && <p role="status">{notice}</p>}
     {error ? <p role="alert">{error}<Button onClick={reload}>تلاش مجدد</Button></p> : !data ? <p>در حال دریافت…</p> :
       <fieldset disabled={busy} className="min-w-0 space-y-4">

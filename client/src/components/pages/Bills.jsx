@@ -40,7 +40,7 @@ function List({ canCancel }) {
         setNotice('');
         setParams({ ...Object.fromEntries(new FormData(e.currentTarget)), page: 1 });
       }} onReset={() => setParams({ page: 1 })}>
-      <Input name="search" maxLength={120} placeholder="شماره قبض، پیمانکار یا شماره قرارداد" />
+      <Input name="search" maxLength={120} placeholder="شماره قبض، طرف قرارداد یا شماره قرارداد" />
       {[['status', 'همه وضعیت‌ها', states], ['service', 'همه خدمات', services]].map(([key, title, opts]) =>
         <select key={key} name={key} className={selectClass} aria-label={title}>
           <option value="">{title}</option>
@@ -57,7 +57,7 @@ function List({ canCancel }) {
           <div className="overflow-x-auto rounded-xl border bg-card">
             <table className="w-full whitespace-nowrap text-right [&_td]:p-3 [&_th]:p-3">
               <thead className="bg-muted"><tr>
-                {['شماره قبض', 'پیمانکار و خدمات', 'صدور / سررسید', 'مبلغ', 'مانده', 'وضعیت', 'عملیات'].map(t => <th key={t}>{t}</th>)}
+                {['شماره قبض', 'طرف قرارداد و خدمات', 'صدور / سررسید', 'مبلغ', 'مانده', 'وضعیت', 'عملیات'].map(t => <th key={t}>{t}</th>)}
               </tr></thead>
               <tbody className="divide-y">{data.bills.map(b => <tr key={b._id}>
                 <td><bdi>{b.number}</bdi></td>

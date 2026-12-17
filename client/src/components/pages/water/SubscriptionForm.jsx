@@ -15,7 +15,7 @@ function ContractPicker({ initial, chosen, change }) {
   return (
     <div className="space-y-2 rounded-xl border p-3">
       <p className="font-medium">قراردادهای انشعاب *</p>
-      <p className="text-xs text-muted-foreground">{initial?.owner?.name || chosen[0]?.owner.name || 'یک یا چند قرارداد بدون انشعاب از یک پیمانکار انتخاب کنید.'}</p>
+      <p className="text-xs text-muted-foreground">{initial?.owner?.name || chosen[0]?.owner.name || 'یک یا چند قرارداد بدون انشعاب از یک طرف قرارداد انتخاب کنید.'}</p>
       <div className="flex flex-wrap gap-2">
         {initial?.contracts.map(c => <span key={c._id} className="rounded-lg bg-muted p-2">{fa(c.contractNumber)}</span>)}
         {chosen.map(c => <Button key={c._id} type="button" variant="secondary" onClick={() => {
@@ -23,7 +23,7 @@ function ContractPicker({ initial, chosen, change }) {
         }}>{fa(c.contractNumber)} ×</Button>)}
       </div>
       <div className="flex gap-2">
-        <Input aria-label="جست‌وجوی قرارداد" placeholder="شماره قرارداد یا نام پیمانکار" value={term}
+        <Input aria-label="جست‌وجوی قرارداد" placeholder="شماره قرارداد یا نام طرف قرارداد" value={term}
           onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); search(); } }}
           onChange={e => setTerm(e.target.value)} />
         <Button type="button" variant="outline" onClick={search}>جست‌وجو</Button>

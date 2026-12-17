@@ -24,6 +24,8 @@ export function canManage(actor, target, catalog, action) {
     return false;
   }
   // An operator may not delegate permissions they do not hold.
+  if (roles.some(r => r.code === 'superuser') &&
+      !actor.some(r => r.isActive && r.code === 'superuser')) return false;
   if (roles.some(r => r.permissions.some(p => !hasPermission(actor, p)))) return false;
   if (hasPermission(actor, create ? permissions.createUsers : permissions.updateUsers)) {
     return true;

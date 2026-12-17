@@ -108,7 +108,7 @@ export async function addContract(user, data) {
   if (!subscription || (data.water.id && !await Contract.exists({
     _id: { $in: subscription.contracts }, user: user._id,
   }))) {
-    throw Object.assign(new Error('انشعاب انتخاب‌شده متعلق به این پیمانکار نیست.'), { code: 'WATER_CONFLICT' });
+    throw Object.assign(new Error('انشعاب انتخاب‌شده متعلق به این طرف قرارداد نیست.'), { code: 'WATER_CONFLICT' });
   }
   subscription.contracts.push(contract._id);
   await contract.save();

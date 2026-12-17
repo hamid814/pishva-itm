@@ -10,8 +10,8 @@ import Login from '@/components/pages/auth/Login.jsx';
 
 import Dashboard from './components/pages/Dashboard';
 import Users from './components/pages/users/Users';
-import Contracts from './components/pages/contracts/Contracts';
-import Subscriptions from './components/pages/water/Subscriptions';
+import Contracts, { CreateContract } from './components/pages/contracts/Contracts';
+import Subscriptions, { CreateSubscription } from './components/pages/water/Subscriptions';
 import Anomalies from './components/pages/water/Anomalies';
 import ReadingEntry from './components/pages/water/ReadingEntry';
 import Tariffs from './components/pages/water/Tariffs';
@@ -23,6 +23,7 @@ import ReadingReport from './components/pages/water/ReadingReport';
 import FinancialReport from './components/pages/water/FinancialReport';
 import WaterReports from './components/pages/water/WaterReports';
 import Bills from './components/pages/Bills';
+import NewBill from './components/pages/billing/NewBill';
 import SmartBills from './components/pages/water/SmartBills';
 import CreateUser from './components/pages/users/CreateUser.jsx';
 import Finance from './components/pages/Finance';
@@ -53,7 +54,9 @@ export default function App() {
                     <Route path="/" component={Dashboard} />
                     <Route path="/users/new" component={CreateUser} />
                     <Route path="/users" component={Users} />
+                    <Route path="/contracts/new" component={CreateContract} />
                     <Route path="/contracts" component={Contracts} />
+                    <Route path="/water/subscriptions/new" component={CreateSubscription} />
                     <Route path="/water/subscriptions" component={Subscriptions} />
                     <Route path="/water/reports/consumption" component={ConsumptionReport} />
                     <Route path="/water/reports/readings" component={ReadingReport} />
@@ -65,6 +68,7 @@ export default function App() {
                     <Route path="/my-receipts" component={Receipts} />
                     <Route path="/receipt-inbox"><Receipts inbox /></Route>
                     <Route path="/cheques" component={Cheques} />
+                    <Route path="/bills/new" component={NewBill} />
                     <Route path="/bills/smart" component={SmartBills} />
                     <Route path="/bills" component={Bills} />
                     <Route path="/finance" component={Finance} />

@@ -1,3 +1,4 @@
+import { serviceLabels as services } from './billing/services';
 import BillPayments from './BillPayments';
 import { useState } from 'react';
 import { Link } from 'wouter';
@@ -12,7 +13,6 @@ import { useRequest, selectClass, numbers } from './water/water';
 const list = (params, signal) => api('/bills?' + new URLSearchParams(params), { signal, cache: 'no-store' });
 const details = (id, signal) => api('/bills/' + id, { signal, cache: 'no-store' });
 const states = { draft: 'پیش‌نویس', issued: 'صادرشده', partial: 'پرداخت ناقص', paid: 'تسویه', cancelled: 'باطل شده', overdue: 'سررسید گذشته' };
-const services = { water: 'مصرف آب', 'water-fee': 'آبونمان', charge: 'شارژ', sewage: 'فاضلاب', waste: 'زباله', asphalt: 'آسفالت' };
 const fmt = n => n.toLocaleString('fa-IR');
 const balance = b => ['issued', 'partial'].includes(b.status) ? b.total - b.paid : 0;
 

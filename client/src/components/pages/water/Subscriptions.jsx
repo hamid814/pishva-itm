@@ -11,6 +11,23 @@ import ReadingOrderDialog from './ReadingOrderDialog';
 
 const streetsRequest = (_, signal) => service.streets(signal);
 
+export function CreateSubscription() {
+  const permissions = useStore(state => state.user?.permissions ?? []);
+  return permissions.includes('water.subscriptions.read') && permissions.includes('water.subscriptions.create')
+    ? <NewSubscription />
+    : <p role="alert">مجوز ایجاد انشعاب را ندارید.</p>;
+}
+
+function NewSubscription() {
+  const [, navigate] = useLocation();
+  const streets = useRequest(streetsRequest);
+  if (streets.error) return <p role="alert">{streets.error} <Button variant="link" onClick={streets.reload}>دریافت مجدد خیابان‌ها</Button></p>;
+  if (!streets.data) return <p>در حال دریافت اطلاعات…</p>;
+  return <SubscriptionDialog streets={streets.data.streets}
+    close={() => navigate('/water/subscriptions')}
+    saved={message => navigate('/water/subscriptions', { replace: true, state: { subscriptionNotice: message } })} />;
+}
+
 export default function Subscriptions() {
   const permissions = useStore(state => state.user?.permissions ?? []);
   return permissions.includes('water.subscriptions.read')
@@ -25,14 +42,12 @@ function List({ can }) {
   const [search, setSearch] = useState('');
   const [dialog, setDialog] = useState(null);
   const [ordering, setOrdering] = useState(false);
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState(() => history.state?.subscriptionNotice ?? '');
   const streets = useRequest(streetsRequest);
   const { data, error, reload } = useRequest(service.list, filters);
   useEffect(() => {
-    if (!streets.data || !action) return;
-    if (action === 'order' && can('update')) setOrdering(true);
-    else if (action === 'new' && can('create')) setDialog({});
-    else return;
+    if (!streets.data || action !== 'order' || !can('update')) return;
+    setOrdering(true);
     setNotice('');
     navigate('/water/subscriptions', { replace: true });
   }, [action, streets.data, can, navigate]);

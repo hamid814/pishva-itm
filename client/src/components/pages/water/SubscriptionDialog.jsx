@@ -106,20 +106,15 @@ export default function SubscriptionDialog({ id, streets, can, close, saved }) {
       else await service.save(id, body);
       saved(mode === 'create' ? 'انشعاب جدید ثبت شد.' : 'تغییرات انشعاب ثبت شد.');
       if (id) { show('view'); details.reload(); }
-      else close();
     } catch (err) {
       setError(err.message);
     } finally {
       setBusy(false);
     }
   }
-  return (
-    <Dialog open onOpenChange={open => { if (!open && !busy) close(); }}>
-      <DialogContent dir="rtl" className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>{titles[mode]}</DialogTitle>
-          <DialogDescription>{row ? row.owner?.name + ' · ' + numbers(row) : id ? 'اطلاعات انشعاب' : 'اطلاعات قرارداد، انشعاب و کنتور را وارد کنید.'}</DialogDescription>
-        </DialogHeader>
+  const description = <>{row ? row.owner?.name + ' · ' + numbers(row) : id ? 'اطلاعات انشعاب' : 'اطلاعات قرارداد، انشعاب و کنتور را وارد کنید.'}</>;
+  const fields = (
+    <>
         {details.error ? <p role="alert">{details.error}<Button variant="link" onClick={details.reload}>تلاش مجدد</Button></p>
           : id && !row ? <p>در حال دریافت اطلاعات…</p>
           : <fieldset disabled={busy} className="min-w-0 space-y-4">
@@ -150,6 +145,27 @@ export default function SubscriptionDialog({ id, streets, can, close, saved }) {
               <Button variant="ghost" onClick={() => id ? show('view') : close()}>{mode === 'history' ? 'بازگشت' : 'انصراف'}</Button>
             </>}
           </fieldset>}
+    </>
+  );
+
+  if (!id) return (
+    <div dir="rtl" className="mx-auto grid max-w-2xl gap-4 rounded-xl border bg-background p-6 shadow-sm">
+      <header className="space-y-2">
+        <h1 className="text-2xl font-bold">انشعاب جدید</h1>
+        <p className="text-sm text-muted-foreground">{description}</p>
+      </header>
+      {fields}
+    </div>
+  );
+
+  return (
+    <Dialog open onOpenChange={open => { if (!open && !busy) close(); }}>
+      <DialogContent dir="rtl" className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>{titles[mode]}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
+        </DialogHeader>
+        {fields}
       </DialogContent>
     </Dialog>
   );

@@ -1,3 +1,4 @@
+import { availableBillForms } from '../pages/billing/services';
 import { useState } from 'react';
 import { Link, useLocation } from 'wouter';
 import { useStore } from '@/store/store';
@@ -10,10 +11,10 @@ import {
   Wallet,
   Droplets,
   ReceiptText,
+  ClipboardCheck,
+  Banknote,
   Settings,
   ChevronDown,
-  UserPlus,
-  UserRound,
   List,
   PlusCircle,
   Route,
@@ -23,13 +24,31 @@ import {
   Tags,
 } from 'lucide-react';
 
+const iconColors = new Map([
+  [PanelsTopLeft, 'text-indigo-500'],
+  [Users, 'text-[#2563EB]'],
+  [FileText, 'text-orange-500'],
+  [Wallet, 'text-[#16a34a]'],
+  [Droplets, 'text-sky-500'],
+  [Settings, 'text-slate-500'],
+]);
+
 export default function Sidebar({ collapsed }) {
   const [location] = useLocation();
-  const user = useStore(state => state.user);
-  const activeRole = code => user?.roles?.includes(code) && user.roleOptions?.some(r => r.code === code && r.isActive);
-  const canReadWater = useStore(state => state.user?.permissions?.includes('water.subscriptions.read'));
-  const canReadBills = useStore(state => state.user?.permissions?.includes('bills.read'));
-  const [usersMenu, setUsersMenu] = useState(null);
+  const user = useStore((state) => state.user);
+  const activeRole = (code) =>
+    user?.roles?.includes(code) &&
+    user.roleOptions?.some((r) => r.code === code && r.isActive);
+  const canReadWater = useStore((state) =>
+    state.user?.permissions?.includes('water.subscriptions.read'),
+  );
+  const canReadBills = useStore((state) =>
+    state.user?.permissions?.includes('bills.read'),
+  );
+  const [menus, setMenus] = useState({ location });
+  if (menus.location !== location) {
+    setMenus({ location });
+  }
 
   const isActive = (href) => {
     if (href === '/') return location === '/';
@@ -38,41 +57,87 @@ export default function Sidebar({ collapsed }) {
 
   const usersActive = location.startsWith('/users');
 
-  const usersOpen = usersMenu?.location === location ? usersMenu.open : usersActive;
+  const usersOpen = menus['/users'] ?? usersActive;
 
   const toggleUsers = () => {
-    setUsersMenu({ location, open: !usersOpen });
+    setMenus(prev => ({ ...prev, '/users': !usersOpen }));
   };
 
-  const [menus, setMenus] = useState({});
   const contractItems = [
-    ...(canCreateContract(user?.permissions) ? [['قرارداد جدید', '/contracts?action=new', PlusCircle]] : []),
+    ...(canCreateContract(user?.permissions)
+      ? [['قرارداد جدید', '/contracts/new', PlusCircle]]
+      : []),
     ['مدیریت قراردادها', '/contracts', List],
   ];
   const waterItems = [
+    [
+      'انشعاب جدید',
+      '/water/subscriptions/new',
+      PlusCircle,
+      'water.subscriptions.create',
+    ],
     ['لیست انشعاب‌ها', '/water/subscriptions', List],
-    ['انشعاب جدید', '/water/subscriptions?action=new', PlusCircle, 'water.subscriptions.create'],
-    ['ترتیب بازدید', '/water/subscriptions?action=order', Route, 'water.subscriptions.update'],
+    [
+      'ترتیب بازدید',
+      '/water/subscriptions?action=order',
+      Route,
+      'water.subscriptions.update',
+    ],
     ['ثبت قرائت', '/water/readings', Gauge, 'water.readings.create'],
     ['موارد مشکوک', '/water/anomalies', TriangleAlert, 'water.anomalies.read'],
-    ['داشبورد و گزارش‌ها', '/water/reports', ChartColumn, 'water.anomalies.read'],
+    [
+      'داشبورد و گزارش‌ها',
+      '/water/reports',
+      ChartColumn,
+      'water.anomalies.read',
+    ],
     ['تعرفه‌ها', '/water/tariffs', Tags, 'water.tariffs.read'],
-  ].filter(([, , , permission]) => !permission || user?.permissions?.includes(permission));
+  ].filter(
+    ([, , , permission]) =>
+      !permission || user?.permissions?.includes(permission),
+  );
+
+  const financeItems = [
+    ['مدیریت مالی', '/finance', ChartColumn],
+    ...(activeRole('contractor')
+      ? [['قبوض و رسیدهای من', '/my-receipts', ReceiptText]]
+      : []),
+    ...(activeRole('accountant') || activeRole('superuser')
+      ? [['بررسی رسیدها', '/receipt-inbox', ClipboardCheck]]
+      : []),
+    ...(['accountant', 'admin', 'superuser'].some(activeRole)
+      ? [['مدیریت چک‌ها', '/cheques', Banknote]]
+      : []),
+    ...(availableBillForms(user?.permissions).length
+      ? [['قبض جدید', '/bills/new', PlusCircle]]
+      : []),
+    ...(canReadBills ? [['مدیریت قبوض', '/bills', ReceiptText]] : []),
+  ];
 
   const otherMenuItems = [
-    { title: 'قراردادها', href: '/contracts', children: contractItems, icon: FileText },
-    ...(canReadWater ? [{ title: 'مدیریت آب', href: '/water', children: waterItems, icon: Droplets }] : []),
-    { title: 'مالی', href: '/finance', icon: Wallet },
-    ...(activeRole('contractor') ? [{ title: 'قبوض و رسیدهای من', href: '/my-receipts', icon: ReceiptText }] : []),
-    ...(activeRole('accountant') || activeRole('superuser') ? [{ title: 'بررسی رسیدها', href: '/receipt-inbox', icon: ReceiptText }] : []),
-    ...(['accountant', 'admin', 'superuser'].some(activeRole) ? [{ title: 'مدیریت چک‌ها', href: '/cheques', icon: ReceiptText }] : []),
-    ...(canReadBills ? [{ title: 'مدیریت قبوض', href: '/bills', icon: ReceiptText }] : []),
+    {
+      title: 'قراردادها',
+      href: '/contracts',
+      children: contractItems,
+      icon: FileText,
+    },
+    ...(canReadWater
+      ? [
+          {
+            title: 'مدیریت آب',
+            href: '/water',
+            children: waterItems,
+            icon: Droplets,
+          },
+        ]
+      : []),
+    { title: 'مالی', href: '/finance', icon: Wallet, children: financeItems },
     { title: 'تنظیمات', href: '/settings', icon: Settings },
   ];
 
   const userSubItems = [
-    { title: 'ساخت کاربر جدید', href: '/users/new', icon: UserPlus },
-    { title: 'لیست کاربران', href: '/users', icon: UserRound },
+    { title: 'ساخت کاربر جدید', href: '/users/new', icon: PlusCircle },
+    { title: 'لیست کاربران', href: '/users', icon: List },
   ];
 
   const menuClass = (active) =>
@@ -104,7 +169,10 @@ export default function Sidebar({ collapsed }) {
       >
         {/* Dashboard */}
         <Link href="/" className={menuClass(isActive('/'))}>
-          <PanelsTopLeft size={20} />
+          <PanelsTopLeft
+            size={20}
+            className={isActive('/') ? 'text-indigo-100 dark:text-indigo-500' : iconColors.get(PanelsTopLeft)}
+          />
           <span className={collapsed ? 'md:hidden' : 'md:block'}>داشبورد</span>
         </Link>
 
@@ -116,7 +184,7 @@ export default function Sidebar({ collapsed }) {
             className={`${menuClass(usersActive)} w-full`}
             aria-expanded={usersOpen}
           >
-            <Users size={20} />
+            <Users size={20} className={iconColors.get(Users)} />
 
             <span className={collapsed ? 'md:hidden' : 'md:block'}>
               کاربران
@@ -161,7 +229,7 @@ export default function Sidebar({ collapsed }) {
                         }
                       `}
                     >
-                      <Icon size={17} />
+                      <Icon size={17} className={iconColors.get(Users)} />
                       <span>{item.title}</span>
                     </Link>
                   );
@@ -175,40 +243,71 @@ export default function Sidebar({ collapsed }) {
         {otherMenuItems.map((item) => {
           const Icon = item.icon;
 
-          const menu = menus[item.href];
-          const open = menu?.location === location ? menu.open : isActive(item.href) && !collapsed;
-          const setOpen = value => setMenus(prev => ({ ...prev, [item.href]: { location, open: value } }));
-          if (item.children) return (
-            <div key={item.title} className="md:w-full">
-              <button type="button" aria-label={item.title} aria-expanded={open}
-                className={menuClass(isActive(item.href)) + ' w-full'}
-                onClick={() => setOpen(!open)}>
-                <Icon size={20} />
-                <span className={collapsed ? 'md:hidden' : ''}>{item.title}</span>
-                {!collapsed && <ChevronDown size={16} className={`hidden md:block mr-auto transition-transform duration-200 ${open ? 'rotate-180' : ''}`} />}
-              </button>
-              <div aria-hidden={!open}
-                className={`grid transition-all duration-300 overflow-hidden max-md:absolute max-md:bottom-full max-md:inset-x-2 max-md:shadow-lg
+          const active = isActive(item.href) || item.children?.some(([, href]) => isActive(href));
+          const open = menus[item.href] ?? (active && !collapsed);
+          const setOpen = (value) =>
+            setMenus((prev) => ({
+              ...prev,
+              [item.href]: value,
+            }));
+          if (item.children)
+            return (
+              <div key={item.title} className="md:w-full">
+                <button
+                  type="button"
+                  aria-label={item.title}
+                  aria-expanded={open}
+                  className={menuClass(active) + ' w-full'}
+                  onClick={() => setOpen(!open)}
+                >
+                  <Icon size={20} className={iconColors.get(Icon)} />
+                  <span className={collapsed ? 'md:hidden' : ''}>
+                    {item.title}
+                  </span>
+                  {!collapsed && (
+                    <ChevronDown
+                      size={16}
+                      className={`hidden md:block mr-auto transition-transform duration-200 ${open ? 'rotate-180' : ''}`}
+                    />
+                  )}
+                </button>
+                <div
+                  aria-hidden={!open}
+                  className={`grid transition-all duration-300 overflow-hidden max-md:absolute max-md:bottom-full max-md:inset-x-2 max-md:shadow-lg
                   ${collapsed ? 'md:fixed md:right-20 md:top-16 md:z-50 md:shadow-lg' : ''}
-                  ${open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0 pointer-events-none'}`}>
-                <div className="min-h-0 overflow-hidden">
-                <div className={'flex flex-col gap-1 bg-sidebar max-md:p-2 max-md:max-h-[65vh] max-md:overflow-y-auto ' +
-                  (collapsed ? 'md:p-2' : 'md:mt-1 md:mr-4 md:border-r md:pr-3')}>
-                  {item.children.map(([title, href, SubIcon]) => (
-                    <Link key={href} href={href}
-                      tabIndex={open ? 0 : -1}
-                      onClick={() => setOpen(false)}
-                      className={'flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors ' + (isActive(href)
-                        ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-accent')}>
-                      <SubIcon size={17} className="shrink-0" />
-                      {title}
-                    </Link>
-                  ))}
-                </div>
+                  ${open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0 pointer-events-none'}`}
+                >
+                  <div className="min-h-0 overflow-hidden">
+                    <div
+                      className={
+                        'flex flex-col gap-1 bg-sidebar max-md:p-2 max-md:max-h-[65vh] max-md:overflow-y-auto ' +
+                        (collapsed
+                          ? 'md:p-2'
+                          : 'md:mt-1 md:mr-4 md:border-r md:pr-3')
+                      }
+                    >
+                      {item.children.map(([title, href, SubIcon]) => (
+                        <Link
+                          key={href}
+                          href={href}
+                          tabIndex={open ? 0 : -1}
+                          onClick={() => setOpen(false)}
+                          className={
+                            'flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors ' +
+                            (isActive(href) && !item.children.some(([, path]) => path.startsWith(href + '/') && isActive(path))
+                              ? 'bg-sidebar-accent text-sidebar-primary font-medium'
+                              : 'text-muted-foreground hover:bg-accent')
+                          }
+                        >
+                          <SubIcon size={17} className={`shrink-0 ${iconColors.get(Icon)}`} />
+                          {title}
+                        </Link>
+                      ))}
+                    </div>
+                  </div>
                 </div>
               </div>
-            </div>
-          );
+            );
 
           return (
             <Link
@@ -217,7 +316,7 @@ export default function Sidebar({ collapsed }) {
               aria-label={item.title}
               className={menuClass(isActive(item.href))}
             >
-              <Icon size={20} />
+              <Icon size={20} className={iconColors.get(Icon)} />
               <span className={collapsed ? 'md:hidden' : 'md:block'}>
                 {item.title}
               </span>

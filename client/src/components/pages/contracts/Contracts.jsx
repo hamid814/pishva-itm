@@ -13,7 +13,7 @@ import ContractFilters from './ContractFilters';
 import OwnerPicker from './OwnerPicker';
 import ContractFields from './ContractFields';
 
-function ContractDialog({ row, editing, close, saved }) {
+function ContractForm({ row, editing, close, saved }) {
   const [selected, setSelected] = useState(row?.owner);
   const [values, setValues] = useState(editing ? row : {});
   const [error, setError] = useState('');
@@ -36,16 +36,10 @@ function ContractDialog({ row, editing, close, saved }) {
     }
   }
 
-  return (
-    <Dialog open onOpenChange={open => { if (!open && !busy) close(); }}>
-      <DialogContent dir="rtl" className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>{editing ? 'ویرایش قرارداد' : 'ایجاد قرارداد'}</DialogTitle>
-          <DialogDescription>
-            {selected ? 'مالک قرارداد ـ ' + selected.name : 'مالک قرارداد را از میان پیمانکارها انتخاب کنید.'}
-            {selected?.phoneNumber && <bdi className="ms-2">{selected.phoneNumber}</bdi>}
-          </DialogDescription>
-        </DialogHeader>
+  const description = <>{selected ? 'مالک قرارداد ـ ' + selected.name : 'مالک قرارداد را از میان پیمانکارها انتخاب کنید.'}
+            {selected?.phoneNumber && <bdi className="ms-2">{selected.phoneNumber}</bdi>}</>;
+  const fields = (
+    <>
         {!row && selected && (
           <Button type="button" size="sm" variant="outline" className="w-fit" disabled={busy}
             onClick={() => { setSelected(null); setValues(prev => ({ ...prev, water: undefined })); setError(''); }}>
@@ -62,9 +56,56 @@ function ContractDialog({ row, editing, close, saved }) {
             </div>
           </form>
         )}
+    </>
+  );
+
+  if (!editing) return (
+    <div dir="rtl" className="mx-auto grid max-w-2xl gap-4 rounded-xl border bg-background p-6 shadow-sm">
+      <header className="space-y-2">
+        <h1 className="text-2xl font-bold">ایجاد قرارداد</h1>
+        <p className="text-sm text-muted-foreground">{description}</p>
+      </header>
+      {fields}
+    </div>
+  );
+
+  return (
+    <Dialog open onOpenChange={open => { if (!open && !busy) close(); }}>
+      <DialogContent dir="rtl" className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>ویرایش قرارداد</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
+        </DialogHeader>
+        {fields}
       </DialogContent>
     </Dialog>
   );
+}
+
+export function CreateContract() {
+  const [, navigate] = useLocation();
+  const params = new URLSearchParams(useSearch());
+  const owner = params.get('owner');
+  const back = params.has('scoped') && owner ? '/contracts?owner=' + encodeURIComponent(owner) : '/contracts';
+  const allowed = useStore(state => canCreateContract(state.user?.permissions));
+  const [result, setResult] = useState(null);
+  useEffect(() => {
+    if (!allowed || !owner) return;
+    const controller = new AbortController();
+    service.list({ owner, page: 1 }, controller.signal).then(data => {
+      if (!controller.signal.aborted) setResult({ owner, row: data.contracts.find(row => row.canAdd) });
+    }).catch(err => {
+      if (!controller.signal.aborted) setResult({ owner, error: err.message });
+    });
+    return () => controller.abort();
+  }, [allowed, owner]);
+
+  if (!allowed) return <p role="alert">مجوز ایجاد قرارداد را ندارید.</p>;
+  if (owner && result?.owner !== owner) return <p>در حال دریافت اطلاعات…</p>;
+  if (owner && !result.row) return <p role="alert">{result.error || 'امکان افزودن قرارداد برای این مالک وجود ندارد.'}</p>;
+  return <ContractForm key={owner} row={owner ? result.row : undefined} editing={false}
+    close={() => navigate(back)}
+    saved={number => navigate(back, { replace: true, state: { contractNumber: String(number) } })} />;
 }
 
 const columns = [
@@ -106,20 +147,16 @@ function ContractList({ owner, accountId }) {
 
   const canCreate = useStore(state => canCreateContract(state.user.permissions));
   const [, navigate] = useLocation();
-  const action = new URLSearchParams(useSearch()).get('action');
+  const create = row => navigate(row
+    ? '/contracts/new?owner=' + encodeURIComponent(row.owner.id) + (owner ? '&scoped=1' : '')
+    : '/contracts/new');
   const [filters, setFilters] = useState({});
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filterCount = ['naturalOrLegal', 'isActive', 'contractCount'].filter(key => filters[key]).length +
     Number(!!(filters.minArea || filters.maxArea));
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(() => history.state?.contractNumber ?? '');
   const [page, setPage] = useState(1);
   const [dialog, setDialog] = useState(null);
-  useEffect(() => {
-    if (action === 'new' && canCreate && !owner) {
-      setDialog({ editing: false });
-      navigate('/contracts', { replace: true });
-    }
-  }, [action, canCreate, owner, navigate]);
   const [revision, refresh] = useState(0);
   const [result, setResult] = useState(null);
   const query = new URLSearchParams({ ...filters, page, owner, search: search.trim() }).toString();
@@ -153,7 +190,7 @@ function ContractList({ owner, accountId }) {
         </div>
         <div className="flex items-center gap-3">
           {canCreate && (!owner || scopedRow) && (
-            <Button onClick={() => setDialog({ row: scopedRow, editing: false })}>
+            <Button onClick={() => create(scopedRow)}>
               <Plus size={16} /> ایجاد قرارداد
             </Button>
           )}
@@ -229,7 +266,7 @@ function ContractList({ owner, accountId }) {
                   {row.canEdit && <Button variant="ghost" size="sm" onClick={() => setDialog({ row, editing: true })}>
                     <Pencil size={15} /> ویرایش
                   </Button>}
-                  {row.canAdd && <Button variant="outline" size="sm" onClick={() => setDialog({ row, editing: false })}>
+                  {row.canAdd && <Button variant="outline" size="sm" onClick={() => create(row)}>
                     <Plus size={15} /> افزودن برای این مالک
                   </Button>}
                   {!row.canEdit && '—'}
@@ -244,8 +281,7 @@ function ContractList({ owner, accountId }) {
         <span>{current?.pagination && `${current.pagination.total} قرارداد · صفحه ${page} از ${pages || 1}`}</span>
         <Button variant="outline" disabled={page >= pages} onClick={() => setPage(page + 1)}>بعدی</Button>
       </footer>
-      {dialog && <ContractDialog {...dialog} close={() => setDialog(null)} saved={number => {
-        if (!dialog.editing) { setFilters({}); setFiltersOpen(false); setSearch(String(number)); setPage(1); }
+      {dialog && <ContractForm {...dialog} close={() => setDialog(null)} saved={() => {
         refresh(n => n + 1);
         setDialog(null);
       }} />}

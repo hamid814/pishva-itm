@@ -41,22 +41,18 @@
   --font-heading: 'Vazirmatn', sans-serif;
   --font-sans: 'Vazirmatn', sans-serif;
 
-  --color-amber-200: var(--color-neutral-200);
-  --color-amber-500: var(--color-neutral-400);
-  --color-amber-600: var(--color-neutral-600);
-  --color-amber-700: var(--color-neutral-700);
-  --color-amber-900: var(--color-neutral-900);
+  --color-amber-200: var(--warning);
+  --color-amber-600: var(--warning);
+  --color-amber-700: var(--warning);
+  --color-amber-900: var(--warning);
   --color-blue-100: var(--color-neutral-100);
   --color-blue-600: var(--color-neutral-600);
   --color-blue-700: var(--color-neutral-700);
-  --color-emerald-400: var(--color-neutral-400);
-  --color-emerald-500: var(--color-neutral-500);
-  --color-emerald-600: var(--color-neutral-600);
-  --color-emerald-700: var(--color-neutral-700);
-  --color-green-500: var(--color-neutral-500);
-  --color-green-700: var(--color-neutral-700);
+  --color-emerald-400: var(--success);
+  --color-emerald-600: var(--success);
+  --color-emerald-700: var(--success);
+  --color-green-700: var(--success);
   --color-indigo-500: var(--color-neutral-800);
-  --color-red-500: var(--color-neutral-700);
   --color-sky-600: var(--color-neutral-600);
 
   --color-sidebar-ring: var(--sidebar-ring);
@@ -126,7 +122,9 @@
   --accent: #e4e4e4;
   --accent-foreground: #171717;
 
-  --destructive: #404040;
+  --success: #047047;
+  --warning: #924800;
+  --destructive: #ba1c28;
 
   --border: #dedede;
   --input: #bfbfbf;
@@ -174,7 +172,9 @@
   --accent: #292929;
   --accent-foreground: #fafafa;
 
-  --destructive: #cccccc;
+  --success: #6ee7b7;
+  --warning: #fcd34d;
+  --destructive: #ff8585;
 
   --border: #303030;
   --input: #484848;

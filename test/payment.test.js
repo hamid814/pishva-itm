@@ -2,15 +2,64 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import mongoose from 'mongoose';
 import Bill from '../src/models/Bill.js';
+import Contract from '../src/models/Contract.js';
 import Payment from '../src/models/Payment.js';
 import BankAccount from '../src/models/BankAccount.js';
 import SystemSettings from '../src/models/SystemSettings.js';
-import { createPayment, reviewPayment } from '../src/controllers/paymentController.js';
+import { createPayment, reviewPayment, listPayments } from '../src/controllers/paymentController.js';
+import User from '../src/models/User.js';
 import { tehranToday } from '../src/utils/subscriptionFields.js';
 
 const id = () => new mongoose.Types.ObjectId();
 const response = () => ({ status(code) { this.code = code; return this; }, json(body) { this.body = body; } });
 const accountant = [{ code: 'accountant', isActive: true }];
+test('payment search matches a Persian contract number through bill lines', async t => {
+  const contract = id(), bill = id();
+  t.mock.method(Contract, 'findOne', filter => {
+    assert.deepEqual(filter, { contractNumber: 123 });
+    return { select: () => ({ lean: () => ({ _id: contract }) }) };
+  });
+  t.mock.method(User, 'find', () => ({ distinct: () => [] }));
+  t.mock.method(Bill, 'find', filter => {
+    assert.deepEqual(filter.$or[1], { 'lines.contracts': contract });
+    return { distinct: () => [bill] };
+  });
+  t.mock.method(Payment, 'countDocuments', filter => {
+    assert.deepEqual(filter.$or[2], { bill: { $in: [bill] } });
+    return 0;
+  });
+  t.mock.method(Payment.Query.prototype, 'exec', async () => []);
+  const res = response();
+  res.set = () => res;
+  await listPayments({ actorRoles: accountant, query: { q: '۱۲۳' } }, res);
+  assert.equal(res.body.total, 0);
+});
+test('payment list restricts roles, validates filters and searches literal tracking numbers', async t => {
+  const res = response();
+  res.set = () => res;
+  await listPayments({ actorRoles: [{ code: 'contractor', isActive: true }] }, res);
+  assert.equal(res.code, 403);
+  for (const query of [{ method: 'cash' }, { page: '0' }, { status: { $ne: null } }]) {
+    res.code = undefined;
+    await listPayments({ actorRoles: accountant, query }, res);
+    assert.equal(res.code, 400);
+  }
+  for (const model of [User, Bill]) t.mock.method(model, 'find', () => ({ distinct: () => [] }));
+  t.mock.method(Payment, 'countDocuments', () => 21);
+  t.mock.method(Payment, 'find', filter => {
+    assert.equal(filter.status, 'approved');
+    assert.equal(filter.method, 'pos');
+    assert.ok(filter.$or[0].tracking.test('1.۲'));
+    assert.ok(!filter.$or[0].tracking.test('132'));
+    return {
+      select(fields) { assert.ok(!fields.includes('receiptPhoto')); return this; },
+      sort() { return this; }, skip(n) { assert.equal(n, 20); return this; },
+      limit(n) { assert.equal(n, 20); return this; }, populate() { return this; }, lean: () => [],
+    };
+  });
+  await listPayments({ actorRoles: accountant, query: { status: 'approved', method: 'pos', page: '2', q: '۱.2' } }, res);
+  assert.equal(res.body.pages, 2);
+});
 function request() {
   return { actorRoles: accountant, user: { _id: id() }, bill: { _id: id(), contractor: id(), status: 'issued', total: 100, paid: 0 },
     body: { requestId: 'a'.repeat(36), account: String(id()), method: 'transfer', tracking: '-', amount: '۱۰۰',

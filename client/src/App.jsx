@@ -24,6 +24,7 @@ import ReadingReport from './components/pages/water/ReadingReport';
 import FinancialReport from './components/pages/water/FinancialReport';
 import WaterReports from './components/pages/water/WaterReports';
 import Bills from './components/pages/Bills';
+import Payments from './components/pages/Payments';
 import NewBill from './components/pages/billing/NewBill';
 import SmartBills from './components/pages/water/SmartBills';
 import CreateUser from './components/pages/users/CreateUser.jsx';
@@ -73,6 +74,7 @@ export default function App() {
                     <Route path="/bills/new" component={NewBill} />
                     <Route path="/bills/smart" component={SmartBills} />
                     <Route path="/bills" component={Bills} />
+                    <Route path="/payments" component={Payments} />
                     <Route path="/finance" component={Finance} />
                     <Route path="/system-settings" component={SystemSettings} />
                     <Route path="/settings" component={Settings} />

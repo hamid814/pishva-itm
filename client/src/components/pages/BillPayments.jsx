@@ -20,7 +20,9 @@ export default function BillPayments({ bill, changed }) {
   </section>;
 }
 
-function Payments({ bill, changed }) {
+export { methods, states };
+
+export function Payments({ bill, changed, paymentId }) {
   const path = '/bills/' + bill._id + '/payments';
   const { data, error, reload } = useRequest(load, path);
   const [busy, setBusy] = useState(false);
@@ -35,6 +37,7 @@ function Payments({ bill, changed }) {
       setNotice(id ? 'وضعیت پرداخت به‌روز شد.' : 'پرداخت ثبت شد.');
       setCancel('');
       reload();
+      if (paymentId) changed();
     } catch (err) {
       if (err.data?.excess && window.confirm(err.message + ' پرداخت ثبت شود؟')) {
         return await submit({ ...body, confirmExcess: true });
@@ -48,15 +51,15 @@ function Payments({ bill, changed }) {
     <p className="rounded-lg bg-amber-500/10 p-2">پرداخت‌ها تا زمان تخصیص به ردیف‌ها از مانده قبض کسر نمی‌شوند.</p>
     <p>اعتبار تخصیص‌نیافته طرف قرارداد {fmt(data.credit)} ریال</p>
     {notice && <p role="status">{notice}</p>}
-    {payable && (data.accounts.length ? <Entry accounts={data.accounts} submit={submit} /> :
+    {!paymentId && payable && (data.accounts.length ? <Entry accounts={data.accounts} submit={submit} /> :
       <p>برای ثبت پرداخت، سوپریوزر باید در تنظیمات یک حساب بانکی فعال تعریف کند.</p>)}
-    <h3 className="font-bold">سوابق پرداخت</h3>
-    {data.transfers.map((t, i) => <article key={i} className="space-y-1 rounded-lg bg-muted p-3">
+    {!paymentId && <h3 className="font-bold">سوابق پرداخت</h3>}
+    {!paymentId && data.transfers.map((t, i) => <article key={i} className="space-y-1 rounded-lg bg-muted p-3">
       <strong>تخصیص از قبض <bdi>{t.source}</bdi> · پیگیری <bdi>{t.tracking}</bdi></strong>
       {t.rows.map((r, j) => <p key={j}>{r.service} · {fmt(r.amount)} ریال</p>)}
     </article>)}
     {!data.transfers.length && !data.payments.length && <p>پرداختی ثبت نشده است.</p>}
-    {data.payments.map(p => <article key={p._id} className="space-y-2 break-words border-t pt-3">
+    {data.payments.filter(p => !paymentId || p._id === paymentId).map(p => <article key={p._id} className="space-y-2 break-words border-t pt-3">
       <strong>{fmt(p.amount)} ریال · {states[p.status]}</strong>
       <p>{methods[p.method]} · <bdi>{p.receivedOn}</bdi> · پیگیری <bdi>{p.tracking}</bdi> · ثبت توسط {p.createdBy?.name}</p>
       <p>{p.destination.title} · {p.destination.bank} · <bdi>{p.destination.accountNumber}</bdi></p>

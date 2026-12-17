@@ -112,6 +112,9 @@ export default function Sidebar({ collapsed }) {
       ? [['قبض جدید', '/bills/new', PlusCircle]]
       : []),
     ...(canReadBills ? [['مدیریت قبوض', '/bills', ReceiptText]] : []),
+    ...(canReadBills && ['accountant', 'admin', 'superuser'].some(activeRole)
+      ? [['مدیریت پرداخت‌ها', '/payments', Banknote]]
+      : []),
   ];
 
   const otherMenuItems = [
@@ -150,7 +153,7 @@ export default function Sidebar({ collapsed }) {
     md:justify-start
     ${
       active
-        ? 'bg-primary/95 dark:bg-primary text-primary-foreground font-medium'
+        ? 'bg-primary/85 dark:bg-primary text-primary-foreground font-medium'
         : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'
     }`;
 

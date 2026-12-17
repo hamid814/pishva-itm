@@ -16,6 +16,22 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 
+const testPassword = import.meta.env.DEV && import.meta.env.VITE_TEST_PASSWORD;
+const testAccounts = testPassword
+  ? Object.entries(JSON.parse(import.meta.env.VITE_TEST_ACCOUNTS || '{}'))
+  : [];
+
+const roleColors = {
+  'سوپریوزر': 'bg-violet-700 hover:bg-violet-800',
+  'مدیر سیستم': 'bg-blue-700 hover:bg-blue-800',
+  'پیمانکار': 'bg-orange-700 hover:bg-orange-800',
+  'عضو هیئت مدیره': 'bg-fuchsia-700 hover:bg-fuchsia-800',
+  'حراست': 'bg-rose-700 hover:bg-rose-800',
+  'کارمند': 'bg-teal-700 hover:bg-teal-800',
+  'حسابدار': 'bg-green-700 hover:bg-green-800',
+  'مأمور قرائت کنتور': 'bg-sky-700 hover:bg-sky-800',
+};
+
 const Login = () => {
   const [, navigate] = useLocation();
 
@@ -28,20 +44,31 @@ const Login = () => {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const signIn = async (phone, secret) => {
     clearError();
 
     try {
       const { user } = await login({
-        phoneNumber: phoneNumber.trim(),
-        password,
+        phoneNumber: phone.trim(),
+        password: secret,
       });
 
       navigate(user.isFirstLogin ? '/change-password' : '/', { replace: true });
     } catch {
       // Error is managed by authSlice
     }
+  };
+
+  const handleSubmit = (event) => {
+    event.preventDefault();
+    signIn(phoneNumber, password);
+  };
+
+  const loginAs = (phone) => {
+    setPhoneNumber(phone);
+    setPassword(testPassword);
+    setShowPassword(false);
+    signIn(phone, testPassword);
   };
 
   return (
@@ -129,6 +156,25 @@ const Login = () => {
               {isLoading ? 'در حال ورود...' : 'ورود به سامانه'}
             </Button>
           </form>
+
+          {testAccounts.length > 0 && (
+            <section className="mt-5 space-y-3 border-t pt-4">
+              <h2 className="text-sm font-medium">ورود آزمایشی با نقش</h2>
+              <div className="grid grid-cols-2 gap-2">
+                {testAccounts.map(([role, phone]) => (
+                  <Button
+                    key={role}
+                    type="button"
+                    className={`text-white ${roleColors[role] ?? 'bg-slate-700 hover:bg-slate-800'}`}
+                    disabled={isLoading}
+                    onClick={() => loginAs(phone)}
+                  >
+                    {role}
+                  </Button>
+                ))}
+              </div>
+            </section>
+          )}
         </CardContent>
       </Card>
     </main>

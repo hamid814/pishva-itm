@@ -1,6 +1,6 @@
 import { getSettings, saveSettings, superuserOnly } from '../controllers/systemSettingsController.js';
 import { listAccounts, saveAccount } from '../controllers/bankAccountController.js';
-import { paymentAccess, paymentOptions, createPayment, reviewPayment } from '../controllers/paymentController.js';
+import { paymentAccess, paymentOptions, createPayment, reviewPayment, listPayments } from '../controllers/paymentController.js';
 import { allocatePayment } from '../controllers/allocationController.js';
 import { contractorOnly, reviewerOnly, ownBill, myReceipts, inbox, photo, reviewReceipt } from '../controllers/receiptController.js';
 import { chequeAccess, listCheques, resolveCheque } from '../controllers/chequeController.js';
@@ -63,6 +63,7 @@ router.get('/receipts/:id/photo', ...receiptGuards, photo);
 router.get('/cheques', protect, requirePasswordChanged, chequeAccess, listCheques);
 router.post('/cheques/:id/:chequeId', protect, requirePasswordChanged, chequeAccess, resolveCheque);
 const paymentGuards = [protect, requirePasswordChanged, authorize(p.readBills), paymentAccess];
+router.get('/payments', protect, requirePasswordChanged, authorize(p.readBills), listPayments);
 router.get('/bills/:id/payments', ...paymentGuards, paymentOptions);
 router.post('/bills/:id/payments', ...paymentGuards, createPayment);
 router.post('/bills/:id/payments/:paymentId/allocate', ...paymentGuards, allocatePayment);

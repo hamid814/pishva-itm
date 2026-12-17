@@ -1,8 +1,10 @@
 import { openBills } from './allocationController.js';
 import { available } from '../utils/paymentAllocation.js';
 import Payment from '../models/Payment.js';
+import User from '../models/User.js';
 import BankAccount from '../models/BankAccount.js';
 import Bill from '../models/Bill.js';
+import Contract, { parseContractNumber } from '../models/Contract.js';
 import SystemSettings from '../models/SystemSettings.js';
 import { normalizeDigits } from '../utils/normalize.js';
 import { isId } from '../utils/subscriptionFields.js';
@@ -13,6 +15,42 @@ const manager = req => role(req, 'admin', 'superuser');
 const amountOf = v => ['string', 'number'].includes(typeof v) && /^\d+$/.test(normalizeDigits(v).trim())
   ? Number(normalizeDigits(v)) : null;
 const text = v => typeof v === 'string' ? v.trim() : '';
+
+export async function listPayments(req, res) {
+  if (!manager(req) && !role(req, 'accountant')) return fail(res, 'دسترسی مالی ندارید.', 403);
+  const { status, method, q = '', page = '1' } = req.query;
+  if (typeof q !== 'string' || q.length > 100 || typeof page !== 'string' || !/^[1-9]\d{0,6}$/.test(page))
+    return fail(res, 'پارامتر جستجو معتبر نیست.');
+  const filter = {};
+  for (const [key, value] of Object.entries({ status, method })) {
+    if (!value) continue;
+    if (!Payment.schema.path(key).enumValues.includes(value)) return fail(res, 'فیلتر معتبر نیست.');
+    filter[key] = value;
+  }
+  if (q.trim()) {
+    const pattern = value => new RegExp(value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+    const term = pattern(normalizeDigits(q.trim()));
+    const tracking = new RegExp(term.source.replace(/\d/g, digit =>
+      `[${digit}${'۰۱۲۳۴۵۶۷۸۹'[digit]}${'٠١٢٣٤٥٦٧٨٩'[digit]}]`), 'i');
+    const contractNumber = parseContractNumber(q);
+    const [contractors, contract] = await Promise.all([
+      User.find({ name: pattern(q.trim()) }).distinct('_id'),
+      contractNumber ? Contract.findOne({ contractNumber }).select('_id').lean() : null,
+    ]);
+    const billMatches = [{ number: term }];
+    if (contract) billMatches.push({ 'lines.contracts': contract._id });
+    const bills = await Bill.find({ $or: billMatches }).distinct('_id');
+    filter.$or = [{ tracking }, { contractor: { $in: contractors } }, { bill: { $in: bills } }];
+  }
+  const size = 20;
+  const [payments, total] = await Promise.all([
+    Payment.find(filter).select('bill contractor amount method tracking status receivedOn submittedByContractor')
+      .sort({ _id: -1 }).skip((Number(page) - 1) * size).limit(size)
+      .populate('contractor', 'name').populate('bill', 'number').lean(),
+    Payment.countDocuments(filter),
+  ]);
+  res.set('Cache-Control', 'no-store').json({ payments, total, pages: Math.ceil(total / size) });
+}
 
 export async function paymentAccess(req, res, next) {
   if (!manager(req) && !role(req, 'accountant')) return fail(res, 'دسترسی مالی ندارید.', 403);

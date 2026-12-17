@@ -13,11 +13,12 @@ function day(date) {
 }
 
 // Input is chronological. Interpolate only the interval crossing a window boundary.
-export function averages(rows) {
+export function averages(rows, minReadings = 2) {
   const last = rows.at(-1);
   const results = {};
   for (const [key, months] of periods) {
     const start = months && last ? day(moment(last.readingDate).subtract(months, 'jMonth').toDate()) : -Infinity;
+    let intervals = 0;
     let volume = 0;
     let days = 0;
     for (let i = rows.length - 1; i > 0; i--) {
@@ -30,28 +31,29 @@ export function averages(rows) {
       const covered = end - Math.max(start, from);
       volume += difference * (covered / (end - from));
       days += covered;
+      intervals++;
     }
-    results[key] = days ? volume / days : null;
+    results[key] = intervals >= minReadings - 1 ? volume / days : null;
   }
   return results;
 }
 
-export function assessReading(previous, reading) {
+export function assessReading(previous, reading, { alertPercent = alertThreshold, minReadings = 2 } = {}) {
   const before = previous.at(-1);
   if (!before) return null;
   const days = day(reading.readingDate) - day(before.readingDate);
   if (days <= 0) return null;
   const consumption = reading.value - before.value;
   const daily = consumption / days;
-  const baseline = averages(previous);
+  const baseline = averages(previous, minReadings);
   const alerts = [];
   for (const [key] of periods) {
     const mean = baseline[key];
     if (!(mean > 0)) continue;
     const deviation = (daily / mean - 1) * 100;
-    if (Math.abs(deviation) + 1e-10 >= alertThreshold) alerts.push({ key, deviation });
+    if (Math.abs(deviation) + 1e-10 >= alertPercent) alerts.push({ key, deviation });
   }
-  return { days, consumption, daily, baseline, threshold: alertThreshold, alerts };
+  return { days, consumption, daily, baseline, threshold: alertPercent, alerts };
 }
 
 export function consumptionWarning(assessment) {

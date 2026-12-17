@@ -12,6 +12,7 @@ function volume(value) {
 const schema = new mongoose.Schema({
   cancelled: Boolean,
   activeBill: { type: mongoose.Schema.Types.ObjectId, ref: 'Bill' },
+  adjacentBill: { type: mongoose.Schema.Types.ObjectId, ref: 'Bill' },
   changes: { type: [{
     _id: false, action: String, reason: String, at: Date,
     actor: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },

@@ -1,6 +1,6 @@
-import { useState } from 'react';
-import { Link } from 'wouter';
-import { Droplets, Plus, Search } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { useLocation, useSearch } from 'wouter';
+import { Droplets, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useStore } from '@/store/store';
@@ -19,9 +19,8 @@ export default function Subscriptions() {
 }
 
 function List({ can }) {
-  const canReadTariffs = useStore(state => state.user.permissions.includes('water.tariffs.read'));
-  const canRecord = useStore(state => state.user.permissions.includes('water.readings.create'));
-  const canReviewList = useStore(state => state.user.permissions.includes('water.anomalies.read'));
+  const [, navigate] = useLocation();
+  const action = new URLSearchParams(useSearch()).get('action');
   const [filters, setFilters] = useState({ page: 1 });
   const [search, setSearch] = useState('');
   const [dialog, setDialog] = useState(null);
@@ -29,6 +28,15 @@ function List({ can }) {
   const [notice, setNotice] = useState('');
   const streets = useRequest(streetsRequest);
   const { data, error, reload } = useRequest(service.list, filters);
+  useEffect(() => {
+    if (!streets.data || !action) return;
+    if (action === 'order' && can('update')) setOrdering(true);
+    else if (action === 'new' && can('create')) setDialog({});
+    else return;
+    setNotice('');
+    navigate('/water/subscriptions', { replace: true });
+  }, [action, streets.data, can, navigate]);
+
   const pagination = data?.pagination;
   const change = (key, value) => setFilters(prev => ({ ...prev, page: 1, [key]: value }));
   const filter = (key, label, options) => (
@@ -48,14 +56,6 @@ function List({ can }) {
         <div>
           <h1 className="flex items-center gap-2 text-xl font-bold"><Droplets className="text-sky-600" />انشعاب‌های آب</h1>
           <p className="mt-2 text-muted-foreground">مرتب‌شده بر اساس مسیر بازدید خیابان‌ها و ترتیب قرائت</p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {canRecord && <Link href="/water/readings" className="rounded-lg bg-primary px-3 py-1.5 text-primary-foreground">ثبت قرائت</Link>}
-          {canReadTariffs && <Link href="/water/tariffs" className="rounded-lg border px-3 py-1.5 hover:bg-muted">تعرفه‌ها</Link>}
-          {canReviewList && <Link href="/water/anomalies" className="rounded-lg border px-3 py-1.5 hover:bg-muted">موارد مشکوک</Link>}
-          {can('update') && <Button variant="outline" disabled={!streets.data}
-            onClick={() => { setNotice(''); setOrdering(true); }}>ترتیب بازدید</Button>}
-          {can('create') && <Button disabled={!streets.data} onClick={() => open({})}><Plus />انشعاب جدید</Button>}
         </div>
       </header>
       <section className="space-y-3 rounded-xl border bg-card p-4">

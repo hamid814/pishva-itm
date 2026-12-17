@@ -5,6 +5,15 @@ import { averages, assessReading, consumptionWarning } from '../src/utils/waterC
 
 const row = (date, value) => ({ readingDate: parseJalaliDate(date).toDate(), value });
 
+test('configured history minimum and alert threshold apply to each window', () => {
+  const prior = [row('1404-01-01', 0), row('1404-01-02', 10)];
+  const current = row('1404-01-03', 23);
+  assert.equal(assessReading(prior, current, { alertPercent: 30 }).alerts.length, 3);
+  assert.equal(assessReading(prior, current, { alertPercent: 31 }).alerts.length, 0);
+  assert.equal(assessReading(prior, current, { alertPercent: 30, minReadings: 3 }).alerts.length, 0);
+  assert.equal(averages(prior, 3).averageDailyConsumption, null);
+});
+
 test('daily averages use covered days and interpolate Jalali month boundaries', () => {
   const rows = [
     row('1402-01-01', 0), row('1403-01-01', 365),

@@ -15,6 +15,15 @@ import Subscriptions from './components/pages/water/Subscriptions';
 import Anomalies from './components/pages/water/Anomalies';
 import ReadingEntry from './components/pages/water/ReadingEntry';
 import Tariffs from './components/pages/water/Tariffs';
+import SystemSettings from './components/pages/SystemSettings';
+import Receipts from './components/pages/Receipts';
+import Cheques from './components/pages/Cheques';
+import ConsumptionReport from './components/pages/water/ConsumptionReport';
+import ReadingReport from './components/pages/water/ReadingReport';
+import FinancialReport from './components/pages/water/FinancialReport';
+import WaterReports from './components/pages/water/WaterReports';
+import Bills from './components/pages/Bills';
+import SmartBills from './components/pages/water/SmartBills';
 import CreateUser from './components/pages/users/CreateUser.jsx';
 import Finance from './components/pages/Finance';
 import Settings from './components/pages/Settings';
@@ -46,10 +55,20 @@ export default function App() {
                     <Route path="/users" component={Users} />
                     <Route path="/contracts" component={Contracts} />
                     <Route path="/water/subscriptions" component={Subscriptions} />
+                    <Route path="/water/reports/consumption" component={ConsumptionReport} />
+                    <Route path="/water/reports/readings" component={ReadingReport} />
+                    <Route path="/water/reports/financial" component={FinancialReport} />
+                    <Route path="/water/reports" component={WaterReports} />
                     <Route path="/water/anomalies" component={Anomalies} />
                     <Route path="/water/readings" component={ReadingEntry} />
                     <Route path="/water/tariffs" component={Tariffs} />
+                    <Route path="/my-receipts" component={Receipts} />
+                    <Route path="/receipt-inbox"><Receipts inbox /></Route>
+                    <Route path="/cheques" component={Cheques} />
+                    <Route path="/bills/smart" component={SmartBills} />
+                    <Route path="/bills" component={Bills} />
                     <Route path="/finance" component={Finance} />
+                    <Route path="/system-settings" component={SystemSettings} />
                     <Route path="/settings" component={Settings} />
 
                     <Route>

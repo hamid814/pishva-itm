@@ -72,7 +72,7 @@ test('subscription HTTP routes with a disposable local database', {
   process.env.JWT_SECRET = randomUUID();
   async function request(role, method, path, status, body) {
     const token = jwt.sign({ id: users[role] }, process.env.JWT_SECRET);
-    const endpoint = path.startsWith('/contracts?') || path.startsWith('/users') || path.startsWith('/water/')
+    const endpoint = path.startsWith('/cheques') || path.startsWith('/receipts/') || path.startsWith('/bank-accounts') || path === '/system-settings' || path.startsWith('/bills') || path.startsWith('/contracts?') || path.startsWith('/users') || path.startsWith('/water/')
       ? path : '/water/subscriptions' + path;
     const response = await fetch('http://127.0.0.1:' + server.address().port + '/api' + endpoint, {
       method, headers: { Cookie: 'token=' + token, ...(body instanceof FormData ? {} : { 'Content-Type': 'application/json' }) },
@@ -113,6 +113,14 @@ test('subscription HTTP routes with a disposable local database', {
   await request('employee', 'GET', '', 403);
   await request('meterreader', 'POST', '', 403, fields);
   const { id } = await request('admin', 'POST', '', 201, fields);
+  await request('meterreader', 'GET', '/water/reports', 403);
+  const overview = await request('accountant', 'GET', '/water/reports', 200);
+  assert.equal(overview.totals.branches, 1);
+  assert.equal(overview.totals.shared, 1);
+  assert.equal(overview.totals.smart, 1);
+  assert.equal(overview.totals.unserved, 1);
+  assert.deepEqual(overview.sizes, [{ size: 0.5, count: 1 }]);
+  await request('admin', 'GET', '/water/reports?street=bad', 400);
   const available = await request('admin', 'GET', '/contracts?withoutWater=true&owner=' + users.contractor, 200);
   assert.deepEqual(available.contracts.map(c => c.contractNumber), [103]);
   await request('admin', 'POST', '', 409, fields);
@@ -257,6 +265,29 @@ test('subscription HTTP routes with a disposable local database', {
   const zero = await request('meterreader', 'POST', readings, 201, { ...actual, readingDate: '1404-02-25' });
   assert.equal(zero.reading.status, 'damaged');
   assert.ok(zero.warning);
+  const progressUrl = '/water/reports/readings?from=1404-02-01&to=1404-02-20';
+  await request('meterreader', 'GET', progressUrl, 403);
+  const progress = await request('admin', 'GET', progressUrl, 200);
+  assert.equal(progress.rows.find(r => r.id === id).visits.length, 3);
+  assert.equal(progress.agents.reduce((n, a) => n + a.inaccessible, 0), 1);
+  assert.equal(progress.agents.reduce((n, a) => n + a.estimates, 0), 1);
+  assert.equal(progress.streets.reduce((n, s) => n + s.read, 0), 1);
+  const financeUrl = '/water/reports/financial';
+  await request('meterreader', 'GET', financeUrl, 403);
+  await request('admin', 'GET', financeUrl + '?from=1405-01-02&to=1405-01-01', 400);
+  const uncovered = await request('accountant', 'GET', financeUrl, 200);
+  assert.equal(uncovered.unbilled.filter(b => b.id === id).length, 1);
+  assert.equal(uncovered.totals.issued, 0);
+  const usageUrl = '/water/reports/consumption?from=1404-01-29&to=1404-02-20';
+  await request('meterreader', 'GET', usageUrl, 403);
+  await request('admin', 'GET', '/water/reports/consumption?from=1404-02-30&to=1404-01-01', 400);
+  const usageReport = await request('accountant', 'GET', usageUrl, 200);
+  const sharedUsage = usageReport.rows.filter(r => r.id === id);
+  assert.equal(sharedUsage.length, 1);
+  assert.equal(sharedUsage[0].contracts.length, 2);
+  assert.equal(sharedUsage[0].volume, 75);
+  assert.equal(sharedUsage[0].covered, 3);
+  assert.equal(sharedUsage[0].previous, 25);
   const history = await request('accountant', 'GET', readings, 200);
   assert.equal(history.pagination.total, 5);
   assert.equal(history.readings[1].value, undefined);
@@ -382,4 +413,233 @@ test('subscription HTTP routes with a disposable local database', {
   const locked = (await request('admin', 'GET', readings, 200)).readings.find(r => r._id === c.id);
   assert.equal(locked.canEdit, false);
   assert.equal(locked.canCancel, false);
+  await request('meterreader', 'GET', '/bills', 403);
+  await request('admin', 'GET', '/bills?page=-1', 400);
+  const found = await request('accountant', 'GET', '/bills?status=issued&service=water&search=۱۰۱', 200);
+  assert.equal(found.total, 2);
+  assert.equal((await request('admin', 'GET', '/bills?search=پیشوا', 200)).total, 2);
+  const target = '/bills/' + found.bills.find(row => row.number === issued.number)._id;
+  const info = (await request('accountant', 'GET', target, 200)).bill;
+  assert.equal(info.lines[0].contracts.length, 2);
+  assert.equal(info.contractor.name, 'صنعت پیشوا');
+  const reason = { reason: 'اصلاح دوره' };
+  await request('accountant', 'POST', target + '/cancel', 403, reason);
+  await request('admin', 'POST', target + '/cancel', 400, { reason: ' ' });
+  await request('admin', 'POST', target + '/cancel', 200, reason);
+  await request('admin', 'POST', target + '/cancel', 409, reason);
+  const cancelledBill = (await request('admin', 'GET', target, 200)).bill;
+  const cancelledReport = await request('admin', 'GET', financeUrl, 200);
+  assert.equal(cancelledReport.invoices.find(b => b.number === issued.number).cancelled, true);
+  assert.equal(cancelledBill.cancellation.reason, reason.reason);
+  assert.equal(cancelledBill.cancellation.by._id, String(users.admin));
+  assert.equal((await WaterReading.findById(a.id)).activeBill, null);
+  const neighbor = found.bills.find(row => row.number !== issued.number);
+  assert.equal(String((await WaterReading.findById(c.id)).activeBill), neighbor._id);
+  const replacement = await request('admin', 'POST', previewPath, 200, period);
+  assert.equal(replacement.previousBalance, next.total);
+  await request('admin', 'POST', bills, 201, { ...period, token: replacement.token });
+  await request('superuser', 'POST', '/bills/' + neighbor._id + '/cancel', 200, reason);
+  assert.ok((await WaterReading.findById(c.id)).activeBill);
+  assert.equal((await request('admin', 'GET', '/bills?status=cancelled', 200)).total, 2);
+
+  const smart = '/water/smart-bills/';
+  const accountsPath = '/bank-accounts';
+  const bankInput = { bank: 'نمونه', title: 'شرکت', accountNumber: '۰۰۱۲۳', isActive: true };
+  await request('accountant', 'GET', accountsPath, 403);
+  await request('admin', 'POST', accountsPath, 403, bankInput);
+  const addedAccount = await request('superuser', 'POST', accountsPath, 201, bankInput);
+  await request('superuser', 'POST', accountsPath, 409, { ...bankInput, accountNumber: '00123' });
+  const accountUrl = accountsPath + '/' + addedAccount.id;
+  await request('superuser', 'PUT', accountUrl, 200, { ...bankInput, isActive: false, __v: 0 });
+  await request('superuser', 'PUT', accountUrl, 409, { ...bankInput, __v: 0 });
+  assert.equal((await request('superuser', 'GET', accountsPath, 200)).accounts[0].isActive, false);
+  const system = '/system-settings';
+  await request('admin', 'GET', system, 403);
+  await request('accountant', 'PUT', system, 403, {});
+  const prefs = (await request('superuser', 'GET', system, 200)).preferences;
+  await request('superuser', 'PUT', system, 400, { ...prefs, minReadings: 1 });
+  await request('superuser', 'PUT', system, 200, { ...prefs, dueDays: '۰', managerApproval: true });
+  assert.equal((await request('admin', 'GET', smart + 'rules', 200)).defaultDueOn, tehranToday());
+  assert.equal((await request('admin', 'GET', bills, 200)).defaultDueOn, tehranToday());
+  const group = await WaterSubscription.find({ contracts: { $in: extraRows.slice(0, 2).map(c => c._id) } });
+  const payload = { dueOn: tehranToday(), items: group.map(r => ({ id: r.id })) };
+  await request('meterreader', 'POST', smart + 'preview', 403, payload);
+  await request('accountant', 'PUT', smart + 'rules', 403, { minDays: 1, minAmount: 0 });
+  await request('superuser', 'PUT', smart + 'rules', 400, { minDays: -1, minAmount: 0 });
+  const receipts = '/bills/' + (await request('admin', 'GET', bills, 200)).bills.find(b => b.status === 'issued')._id + '/payments';
+  const receipt = { account: addedAccount.id, tracking: '-', method: 'pos', amount: '۱۰۰',
+    requestId: randomUUID(), receivedOn: tehranToday() };
+  await request('meterreader', 'GET', receipts, 403);
+  await request('accountant', 'POST', receipts, 400, receipt);
+  await request('superuser', 'PUT', accountUrl, 200, { ...bankInput, __v: 1 });
+  const received = await request('accountant', 'POST', receipts, 201, receipt);
+  assert.equal(received.status, 'pending');
+  await request('accountant', 'POST', receipts, 409, receipt);
+  const paymentReviewPath = receipts + '/' + received.id;
+  await request('accountant', 'POST', paymentReviewPath, 403, { action: 'approve' });
+  await request('admin', 'POST', paymentReviewPath, 200, { action: 'approve' });
+  const allocationUrl = paymentReviewPath + '/allocate';
+  const fifo = await request('accountant', 'POST', allocationUrl, 200, { action: 'preview', mode: 'fifo' });
+  assert.equal(fifo.remaining, 0);
+  const applyFifo = { action: 'apply', mode: 'fifo', token: fifo.token };
+  await request('accountant', 'POST', allocationUrl, 200, applyFifo);
+  await request('accountant', 'POST', allocationUrl, [400, 409], applyFifo);
+  const billed = '/bills/' + fifo.rows[0].bill;
+  assert.equal((await request('admin', 'GET', billed, 200)).bill.paid, 100);
+  await request('superuser', 'POST', paymentReviewPath, 409, { action: 'cancel', ...reason });
+  const undo = await request('superuser', 'POST', allocationUrl, 200, { action: 'preview', mode: 'reverse' });
+  await request('superuser', 'POST', allocationUrl, 200, { action: 'apply', mode: 'reverse', token: undo.token });
+  assert.equal((await request('admin', 'GET', billed, 200)).bill.paid, 0);
+  await request('admin', 'POST', receipts.replace('/payments', '/cancel'), 409, reason);
+  await request('superuser', 'POST', paymentReviewPath, 200, { action: 'cancel', ...reason });
+  assert.equal((await request('admin', 'GET', receipts, 200)).payments[0].status, 'cancelled');
+  const mine = await request('contractor', 'GET', '/receipts/mine', 200);
+  const upload = withPhoto(jpeg);
+  upload.set('reading', JSON.stringify({ ...receipt, requestId: randomUUID() }));
+  const proof = await request('contractor', 'POST', '/receipts/bills/' + mine.bills[0]._id, 201, upload);
+  assert.equal(proof.status, 'review');
+  const proofPath = '/receipts/' + proof.id;
+  await request('contractor', 'GET', '/receipts/inbox', 403);
+  assert.equal((await request('accountant', 'GET', '/receipts/inbox', 200)).receipts[0].receiptPhoto, undefined);
+  assert.deepEqual(await request('accountant', 'GET', proofPath + '/photo', 200), jpeg);
+  const reviewed = await request('accountant', 'POST', proofPath + '/review', 200, { action: 'accept' });
+  assert.equal(reviewed.status, 'pending');
+  await request('accountant', 'POST', proofPath + '/review', 409, { action: 'accept' });
+  const chequePayment = await request('accountant', 'POST', receipts, 201, {
+    ...receipt, requestId: randomUUID(), method: 'cheque',
+    cheques: [{ number: 'A', amount: 40, dueOn: tehranToday() }, { number: 'B', amount: 60, dueOn: tehranToday() }],
+  });
+  const chequePath = receipts + '/' + chequePayment.id;
+  await request('admin', 'POST', chequePath, 200, { action: 'approve' });
+  const chequePlan = await request('accountant', 'POST', chequePath + '/allocate', 200, { action: 'preview', mode: 'fifo' });
+  await request('accountant', 'POST', chequePath + '/allocate', 200, { action: 'apply', mode: 'fifo', token: chequePlan.token });
+  await request('contractor', 'GET', '/cheques', 403);
+  const getCheque = async number => (await request('accountant', 'GET', '/cheques', 200)).cheques.find(c => c.number === number);
+  const firstCheque = await getCheque('A');
+  const chequeUrl = '/cheques/' + chequePayment.id + '/';
+  const bounce = { action: 'return', reason: 'کسری موجودی', version: firstCheque.version };
+  await request('accountant', 'POST', chequeUrl + firstCheque._id, 200, bounce);
+  await request('accountant', 'POST', chequeUrl + firstCheque._id, 409, bounce);
+  assert.equal((await getCheque('A')).status, 'returned');
+  const secondCheque = await getCheque('B');
+  const clearUrl = chequeUrl + secondCheque._id;
+  const clear = { action: 'clear', version: secondCheque.version };
+  await request('accountant', 'POST', clearUrl, 400, clear);
+  const otherBank = await request('superuser', 'POST', accountsPath, 201,
+    { ...bankInput, accountNumber: '00987', isActive: false });
+  const clearance = { ...clear, account: otherBank.id, clearedOn: tehranToday() };
+  await request('accountant', 'POST', clearUrl, 400, clearance);
+  await request('superuser', 'PUT', accountsPath + '/' + otherBank.id, 200,
+    { ...bankInput, accountNumber: '00987', __v: 0 });
+  for (const clearedOn of ['', '1400-01-01', '1499-01-01']) {
+    await request('accountant', 'POST', clearUrl, 400, { ...clearance, clearedOn });
+  }
+  await request('accountant', 'POST', clearUrl, 200, clearance);
+  const cleared = await getCheque('B');
+  assert.equal(cleared.clearance.account, otherBank.id);
+  assert.equal(cleared.clearance.accountNumber, '00987');
+  assert.equal(cleared.clearance.date, tehranToday());
+  assert.equal((await getCheque('B')).status, 'cleared');
+  assert.equal((await request('admin', 'GET', billed, 200)).bill.paid, 60);
+  const afterReturn = await request('accountant', 'GET', financeUrl + '?from=' + tehranToday(), 200);
+  assert.equal(afterReturn.totals.paid, 60);
+  assert.equal(afterReturn.totals.debt, afterReturn.totals.issued - 60);
+  const checkGroup = async () => (await request('admin', 'POST', smart + 'preview', 200, payload)).results;
+  assert.ok((await checkGroup()).every(r => r.message && !r.token));
+  for (const sub of group) {
+    sub.meterType = 'normal';
+    sub.connectionHistory.push({ ...change, date: new Date(), createdBy: users.admin });
+    await sub.save();
+    for (const [day, value] of [['01', 10], ['11', 20], ['21', 30]]) {
+      await request('meterreader', 'POST', '/' + sub.id + '/readings', 201,
+        { status: 'normal', readingDate: '1404-03-' + day, value });
+    }
+  }
+  const setRules = (minDays, minAmount) => request('superuser', 'PUT', smart + 'rules', 200, { minDays, minAmount });
+  await setRules(11, 0);
+  assert.ok((await checkGroup()).every(r => !r.token));
+  await setRules(10, 999999999);
+  assert.ok((await checkGroup()).every(r => !r.token));
+  await setRules('۱۰', '۰');
+  const batch = await checkGroup();
+  assert.ok(batch.every(r => r.days === 10 && r.volume === 10 && r.token), JSON.stringify(batch));
+  const sendBatch = async () => (await request('accountant', 'POST', smart + 'issue', 200,
+    { ...payload, items: batch.map(({ id, token }) => ({ id, token })) })).results;
+  await setRules(5, 0);
+  assert.ok((await sendBatch()).every(r => r.message && !r.number));
+  await setRules(10, 0);
+  assert.ok((await sendBatch()).every(r => r.number));
+  assert.ok((await sendBatch()).every(r => !r.number));
+  // A single excess payment can settle several bills, with a trace on the receiving bill.
+  {
+    const before = await request('accountant', 'GET', receipts, 200);
+    const debt = before.bills.reduce((sum, b) => sum + b.total - b.paid, 0);
+    const destination = before.bills.find(b => !receipts.includes(b._id));
+    assert.ok(destination);
+    const extra = { ...receipt, amount: debt + 250, tracking: 'cross-bill', requestId: randomUUID() };
+    assert.equal((await request('admin', 'POST', receipts, 409, extra)).excess, true);
+    const paid = await request('admin', 'POST', receipts, 201, { ...extra, confirmExcess: true });
+    const url = receipts + '/' + paid.id + '/allocate';
+    const preview = await request('admin', 'POST', url, 200, { action: 'preview', mode: 'fifo' });
+    assert.equal(preview.remaining, 250);
+    const results = await Promise.all(['admin', 'accountant'].map(role => request(role, 'POST', url,
+      [200, 400, 409], { action: 'apply', mode: 'fifo', token: preview.token })));
+    assert.equal(results.filter(status => status === 200).length, 1);
+    const dest = '/bills/' + destination._id;
+    const history = await request('admin', 'GET', dest + '/payments', 200);
+    assert.equal(history.credit, before.credit + 250);
+    assert.equal(history.transfers.find(t => t.tracking === 'cross-bill').rows.reduce((s, r) => s + r.amount, 0),
+      destination.total - destination.paid);
+    assert.equal((await request('admin', 'GET', dest, 200)).bill.status, 'paid');
+    await request('accountant', 'POST', url, 403, { action: 'preview', mode: 'reverse' });
+    const undo = await request('superuser', 'POST', url, 200, { action: 'preview', mode: 'reverse' });
+    await request('superuser', 'POST', url, 200, { action: 'apply', mode: 'reverse', token: undo.token });
+    await request('superuser', 'POST', receipts + '/' + paid.id, 200, { action: 'cancel', ...reason });
+    const after = await request('accountant', 'GET', receipts, 200);
+    assert.equal(after.credit, before.credit);
+    assert.deepEqual(after.bills.map(b => [b._id, b.paid, b.status]), before.bills.map(b => [b._id, b.paid, b.status]));
+  }
+  for (const [day, value] of [['01', 40], ['11', 50]]) {
+    await request('meterreader', 'POST', '/' + group[0].id + '/readings', 201,
+      { status: 'normal', readingDate: '1404-04-' + day, value });
+  }
+  const config = await request('superuser', 'GET', system, 200);
+  assert.equal(config.rules.minDays, 10);
+  assert.ok(config.history.some(h => h.preferences?.managerApproval));
+  assert.ok(config.history.some(h => h.rules?.minDays === 10));
+  const continued = await checkGroup();
+  assert.equal(continued[0].start, '1404-03-21');
+  assert.equal(continued[0].volume, 20);
+  assert.ok(continued[1].message);
+
+  {
+  const base = '/' + group[0].id;
+  await request('admin', 'POST', base + '/readings', 201, { ...estimate, readingDate: '1404-04-21' });
+  const path = base + '/bills';
+  const choices = await request('admin', 'GET', path, 200);
+  const provisional = { fromReading: choices.readings[0].id, toReading: choices.estimates[0].id, dueOn: tehranToday() };
+  await request('admin', 'POST', path + '/preview', 400, { ...provisional, fromReading: choices.readings[1].id });
+  const price = await request('admin', 'POST', path + '/preview', 200, provisional);
+  assert.equal(price.volume, 50);
+  assert.ok(price.lines.every(l => l.isEstimated));
+  const saved = await request('admin', 'POST', path, 201, { ...provisional, token: price.token });
+  await request('admin', 'POST', path + '/preview', 409, provisional);
+  const record = (await request('admin', 'GET', path, 200)).bills.find(row => row.number === saved.number);
+  assert.equal(record.isEstimated, true);
+  await request('meterreader', 'POST', base + '/readings', 201,
+    { status: 'normal', readingDate: '1404-04-25', value: 60 });
+  const actualEnd = (await request('admin', 'GET', path, 200)).readings[0];
+  const settlement = { ...provisional, toReading: actualEnd.id };
+  const net = await request('admin', 'POST', path + '/preview', 200, settlement);
+  assert.equal(net.settlement.number, saved.number);
+  assert.ok(net.total < 0);
+  const adjustment = await request('admin', 'POST', path, 201, { ...settlement, token: net.token });
+  await request('admin', 'POST', path + '/preview', 409, settlement);
+  await request('admin', 'POST', '/bills/' + record._id + '/cancel', 409, reason);
+  const adjusted = (await request('admin', 'GET', path, 200)).bills.find(row => row.number === adjustment.number);
+  await request('admin', 'POST', '/bills/' + adjusted._id + '/cancel', 200, reason);
+  await request('admin', 'POST', path + '/preview', 200, settlement);
+  await request('admin', 'POST', '/bills/' + record._id + '/cancel', 200, reason);
+  await request('admin', 'POST', path + '/preview', 200, provisional);
+  }
 });

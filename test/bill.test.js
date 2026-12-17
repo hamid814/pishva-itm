@@ -12,6 +12,59 @@ import WaterTariff from '../src/models/WaterTariff.js';
 import { seedServices } from '../src/seedServices.js';
 import { parseDate } from '../src/utils/subscriptionFields.js';
 
+test('estimated water uses the recorded volume and only the latest actual baseline', async t => {
+  const id = () => new mongoose.Types.ObjectId();
+  const start = { _id: id(), value: 100, readingDate: parseDate('1404-01-01') };
+  const end = { _id: id(), isEstimated: true, estimatedConsumption: 50, readingDate: parseDate('1404-02-01') };
+  const query = rows => ({ sort() { return this; }, lean: async () => rows });
+  t.mock.method(WaterReading, 'find', () => query([start, end]));
+  const exists = t.mock.method(WaterReading, 'exists', async () => null);
+  t.mock.method(WaterTariff, 'find', () => query([{ _id: id(), effectiveFrom: '1404-01-01',
+    waterRate: 285000, monthlyFixedFee: 2500000, vatRate: 10 }]));
+  t.mock.method(Service, 'find', () => query(['water', 'water-fee'].map(code => ({ code, _id: id() }))));
+  const calculate = () => Bill.waterLines(id(), start._id, end._id);
+  const lines = await calculate();
+  assert.ok(lines.every(line => line.water.isEstimated));
+  assert.deepEqual(lines.map(line => line.amount), [14250000, 2500000]);
+  assert.equal(lines.reduce((sum, line) => sum + line.tax, 0), 1675000);
+  exists.mock.mockImplementation(async () => ({ _id: id() }));
+  await assert.rejects(calculate, /آخرین قرائت واقعی/);
+});
+
+test('settlement credits original usage, fee and VAT exactly once', async t => {
+  const id = () => new mongoose.Types.ObjectId();
+  const sourceId = id(), tariff = id(), fromReading = id(), toReading = id();
+  const services = ['water', 'water-fee'].map(code => ({
+    _id: id(), code, title: code, unit: 'unit', sourceType: 'WaterSubscription',
+  }));
+  const query = value => ({ select() { return this; }, lean: async () => value });
+  t.mock.method(Service, 'find', () => query(services));
+  t.mock.method(WaterSubscription, 'find', () => query([{ _id: sourceId, contracts: [id()] }]));
+  t.mock.method(Contract, 'countDocuments', async () => 1);
+  const water = { fromReading, toReading, tariff, start: '1404-01-01', end: '1404-03-01',
+    days: 62, vatRate: 10, isEstimated: false };
+  const old = services.map(({ code }, i) => ({ sourceId, serviceCode: code,
+    water: { ...water, end: '1404-02-01', isEstimated: true },
+    amount: i ? 2500000 : 31350000, tax: i ? 250000 : 3135000 }));
+  t.mock.method(Bill, 'findOne', () => query({ number: 'B-1', lines: old }));
+  for (const volume of [200, 110, 50]) {
+    const lines = services.map(({ _id }, i) => {
+      const rate = i ? 2500000 : 285000, quantity = i ? 2 : volume;
+      return { sourceId, service: _id, water, quantity, rate, amount: rate * quantity, tax: rate * quantity / 10 };
+    });
+    const stub = t.mock.method(Bill, 'waterLines', async () => lines);
+    const bill = new Bill({ lines, issuedBy: id(), contractor: id(), settlementOf: id(), status: 'issued',
+      issuedOn: '1404-03-01', dueOn: '1404-03-02' });
+    await bill.validate();
+    await bill.validate();
+    const net = (volume - 110) * 285000 + 2500000;
+    assert.equal(bill.total, net + net / 10);
+    assert.equal(bill.outstanding(), bill.total);
+    assert.equal(bill.isOverdue('1404-03-03'), net > 0);
+    stub.mock.restore();
+  }
+});
+
 test('independent and combined bills preserve water totals and isolate payments', {
   skip: process.env.WATER_API_TEST !== '1',
 }, async t => {

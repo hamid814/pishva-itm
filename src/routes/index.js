@@ -1,3 +1,13 @@
+import { getSettings, saveSettings, superuserOnly } from '../controllers/systemSettingsController.js';
+import { listAccounts, saveAccount } from '../controllers/bankAccountController.js';
+import { paymentAccess, paymentOptions, createPayment, reviewPayment } from '../controllers/paymentController.js';
+import { allocatePayment } from '../controllers/allocationController.js';
+import { contractorOnly, reviewerOnly, ownBill, myReceipts, inbox, photo, reviewReceipt } from '../controllers/receiptController.js';
+import { chequeAccess, listCheques, resolveCheque } from '../controllers/chequeController.js';
+import { consumptionReport } from '../controllers/consumptionReportController.js';
+import { readingReport } from '../controllers/readingReportController.js';
+import { financialReport } from '../controllers/financialReportController.js';
+import { waterOverview } from '../controllers/waterReportController.js';
 import express from 'express';
 
 import authRoutes from './authRoutes.js';
@@ -9,6 +19,8 @@ import { readingPhoto } from '../middlewares/readingPhoto.js';
 import { listAnomalies, reviewAnomaly } from '../controllers/waterAnomalyController.js';
 import { listTariffs, createTariff, previewTariff } from '../controllers/waterTariffController.js';
 import { billingOptions, previewBill, issueBill } from '../controllers/waterBillController.js';
+import { listBills, billDetails, cancelBill } from '../controllers/billController.js';
+import { getRules, saveRules, previewSmart, issueSmart } from '../controllers/smartBillController.js';
 import { listStreets, saveStreet, streetAccess } from '../controllers/streetController.js';
 import { checkContractNumber, listContracts, updateContract } from '../controllers/contractController.js';
 import {
@@ -28,6 +40,31 @@ router.get('/health', (req, res) => {
 
 router.use('/auth', authRoutes);
 router.use('/users', userRoutes);
+router.get('/bank-accounts', protect, requirePasswordChanged, superuserOnly, listAccounts);
+router.post('/bank-accounts', protect, requirePasswordChanged, superuserOnly, saveAccount);
+router.put('/bank-accounts/:id', protect, requirePasswordChanged, superuserOnly, saveAccount);
+router.get('/system-settings', protect, requirePasswordChanged, superuserOnly, getSettings);
+router.put('/system-settings', protect, requirePasswordChanged, superuserOnly, saveSettings);
+router.get('/bills', protect, requirePasswordChanged, authorize(p.readBills), listBills);
+router.get('/water/smart-bills/rules', protect, requirePasswordChanged, authorize(p.autoCreateBills), getRules);
+router.put('/water/smart-bills/rules', protect, requirePasswordChanged, superuserOnly, saveRules);
+router.post('/water/smart-bills/preview', protect, requirePasswordChanged, authorize(p.autoCreateBills), previewSmart);
+router.post('/water/smart-bills/issue', protect, requirePasswordChanged, authorize(p.autoCreateBills), issueSmart);
+const receiptGuards = [protect, requirePasswordChanged];
+router.get('/receipts/mine', ...receiptGuards, contractorOnly, myReceipts);
+router.post('/receipts/bills/:id', ...receiptGuards, contractorOnly, ownBill, readingPhoto, createPayment);
+router.get('/receipts/inbox', ...receiptGuards, reviewerOnly, inbox);
+router.post('/receipts/:id/review', ...receiptGuards, reviewerOnly, reviewReceipt);
+router.get('/receipts/:id/photo', ...receiptGuards, photo);
+router.get('/cheques', protect, requirePasswordChanged, chequeAccess, listCheques);
+router.post('/cheques/:id/:chequeId', protect, requirePasswordChanged, chequeAccess, resolveCheque);
+const paymentGuards = [protect, requirePasswordChanged, authorize(p.readBills), paymentAccess];
+router.get('/bills/:id/payments', ...paymentGuards, paymentOptions);
+router.post('/bills/:id/payments', ...paymentGuards, createPayment);
+router.post('/bills/:id/payments/:paymentId/allocate', ...paymentGuards, allocatePayment);
+router.post('/bills/:id/payments/:paymentId', ...paymentGuards, reviewPayment);
+router.get('/bills/:id', protect, requirePasswordChanged, authorize(p.readBills), billDetails);
+router.post('/bills/:id/cancel', protect, requirePasswordChanged, authorize(p.cancelBills), cancelBill);
 const subscriptions = express.Router();
 subscriptions.get('/', authorize(p.readSubscriptions), listSubscriptions);
 subscriptions.get('/reading-order/:street', authorize(p.readSubscriptions), getReadingOrder);
@@ -48,6 +85,10 @@ router.use('/water/subscriptions', protect, requirePasswordChanged, subscription
 router.get('/water/tariffs', protect, requirePasswordChanged, authorize(p.readWaterTariffs), listTariffs);
 router.post('/water/tariffs', protect, requirePasswordChanged, authorize(p.manageWaterTariffs), createTariff);
 router.post('/water/tariffs/preview', protect, requirePasswordChanged, authorize(p.readWaterTariffs), previewTariff);
+router.get('/water/reports/consumption', protect, requirePasswordChanged, authorize(p.readAnomalies), consumptionReport);
+router.get('/water/reports/readings', protect, requirePasswordChanged, authorize(p.readAnomalies), readingReport);
+router.get('/water/reports/financial', protect, requirePasswordChanged, authorize(p.readAnomalies), authorize(p.readBills), financialReport);
+router.get('/water/reports', protect, requirePasswordChanged, authorize(p.readAnomalies), waterOverview);
 router.get('/water/anomalies', protect, requirePasswordChanged, authorize(p.readAnomalies), listAnomalies);
 router.post('/water/anomalies/:id/review', protect, requirePasswordChanged, authorize(p.reviewAnomalies), reviewAnomaly);
 router.use('/streets', protect, requirePasswordChanged, streetAccess);

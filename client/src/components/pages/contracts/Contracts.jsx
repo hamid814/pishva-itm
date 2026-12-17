@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Link, useSearch } from 'wouter';
+import { Link, useLocation, useSearch } from 'wouter';
+import { canCreateContract } from './permissions';
 import { Pencil, Plus, Search } from 'lucide-react';
 import { useStore } from '@/store/store';
 import service from '@/services/contractService';
@@ -103,11 +104,9 @@ function ContractList({ owner, accountId }) {
     }
   }
 
-  const canCreate = useStore(state => {
-    const permissions = state.user.permissions;
-    return (permissions.includes('users.create') || permissions.includes('contractors.create')) &&
-      (permissions.includes('users.update') || permissions.includes('contractors.update'));
-  });
+  const canCreate = useStore(state => canCreateContract(state.user.permissions));
+  const [, navigate] = useLocation();
+  const action = new URLSearchParams(useSearch()).get('action');
   const [filters, setFilters] = useState({});
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filterCount = ['naturalOrLegal', 'isActive', 'contractCount'].filter(key => filters[key]).length +
@@ -115,6 +114,12 @@ function ContractList({ owner, accountId }) {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [dialog, setDialog] = useState(null);
+  useEffect(() => {
+    if (action === 'new' && canCreate && !owner) {
+      setDialog({ editing: false });
+      navigate('/contracts', { replace: true });
+    }
+  }, [action, canCreate, owner, navigate]);
   const [revision, refresh] = useState(0);
   const [result, setResult] = useState(null);
   const query = new URLSearchParams({ ...filters, page, owner, search: search.trim() }).toString();

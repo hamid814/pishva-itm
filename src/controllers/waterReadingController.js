@@ -6,6 +6,7 @@ import WaterSubscription from '../models/WaterSubscription.js';
 import { hasPermission, permissions } from '../rbac.js';
 import { isId, visitDate } from '../utils/subscriptionFields.js';
 import { formatJalaliDate } from '../utils/date.js';
+import SystemSettings from '../models/SystemSettings.js';
 import { assessReading, averages, consumptionWarning } from '../utils/waterConsumption.js';
 
 const allowed = ['readingDate', 'status', 'value', 'isEstimated', 'estimatedConsumption', 'description'];
@@ -76,6 +77,7 @@ export async function reviseReading(req, res) {
     .sort((a, b) => a.readingDate - b.readingDate || String(a._id).localeCompare(String(b._id)));
   const history = [];
   const updates = [[old, next]];
+  const settings = await SystemSettings.preferencesForUse();
   const originals = new Map(rows.map(r => [r._id, r]));
   for (const row of active) {
     if (row.value == null) continue;
@@ -86,7 +88,7 @@ export async function reviseReading(req, res) {
       history.push(row);
       continue;
     }
-    const assessment = assessReading(history, row);
+    const assessment = assessReading(history, row, settings);
     history.push(row);
     if (row !== next && isDeepStrictEqual(assessment, row.assessment ?? null)) continue;
     if (row.activeBill) return conflict();
@@ -113,7 +115,7 @@ export async function reviseReading(req, res) {
     const last = history.at(-1);
     const visit = active.at(-1);
     const result = await WaterSubscription.updateOne({ _id: id, __v: branch.__v }, {
-      $set: { ...averages(history), latestReading: last?.value ?? null, latestReadingAt: last?.readingDate ?? null,
+      $set: { ...averages(history, settings.minReadings), latestReading: last?.value ?? null, latestReadingAt: last?.readingDate ?? null,
         latestMeterStatus: visit?.status ?? null, latestMeterStatusAt: visit?.readingDate ?? null },
       $inc: { __v: 1 },
     });
@@ -232,10 +234,11 @@ export async function createReading(req, res) {
       if ((before && reading.value < before.value) || (after && reading.value > after.value)) {
         return bad(res, 'عدد کنتور با قرائت‌های قبل یا بعد سازگار نیست. خرابی یا تعویض را بررسی کنید.');
       }
-      reading.assessment = assessReading(history.slice(0, position), reading);
+      const settings = await SystemSettings.preferencesForUse();
+      reading.assessment = assessReading(history.slice(0, position), reading, settings);
       if (reading.assessment?.consumption === 0) reading.status = 'damaged';
       history.splice(position, 0, reading);
-      Object.assign(fields, averages(history));
+      Object.assign(fields, averages(history, settings.minReadings));
     }
     await reading.save();
   } catch (error) {

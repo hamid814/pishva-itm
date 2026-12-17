@@ -12,6 +12,9 @@
     "seed:water:subscriptions": "node src/seedWater.js subscriptions",
     "seed:water:readings": "node src/seedWater.js readings",
     "seed:water": "node src/seedWater.js",
+    "seed:receipts": "node src/seedFinance.js receipts",
+    "seed:cheques": "node src/seedFinance.js cheques",
+    "seed:finance": "node src/seedFinance.js",
     "seed:services": "node src/seedServices.js",
     "seed:users": "node src/seedUsers.js"
   },

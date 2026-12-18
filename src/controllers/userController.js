@@ -11,6 +11,42 @@ import mongoose from 'mongoose';
 import { hasPermission, permissions } from '../rbac.js';
 import { isId, subscriptionFields } from '../utils/subscriptionFields.js';
 
+function canResetPassword(req, target) {
+  if (!req.user?._id || String(req.user._id) === String(target._id)) return false;
+  const active = code => req.actorRoles.some(r => r.isActive && r.code === code);
+  if (active('superuser')) return true;
+  return active('admin') && target.role === 'contractor' &&
+    (target.roles === undefined || target.roles?.length === 1) &&
+    roleCodes(target, req.roleCatalog)[0] === 'contractor';
+}
+
+export async function resetPassword(req, res) {
+  const password = req.body?.password;
+  if (typeof password !== 'string' || !password.trim() || Buffer.byteLength(password) > 72) {
+    return res.status(400).json({ message: 'رمز موقت را وارد کنید (حداکثر ۷۲ بایت).' });
+  }
+  if (!isId(req.params.id)) return res.status(400).json({ message: 'شناسه کاربر نامعتبر است.' });
+  try {
+    const user = await User.findById(req.params.id).select('+password');
+    if (!user || !canResetPassword(req, user)) {
+      return res.status(403).json({ message: 'اجازه بازنشانی رمز این کاربر را ندارید.' });
+    }
+    // Reject concurrent changes to the target's roles or credentials.
+    user.$where = { role: user.role, roles: user.roles ?? { $exists: false }, password: user.password };
+    if (password === user.password) return res.status(400).json({ message: 'رمز موقت نامعتبر است.' });
+    user.password = password;
+    user.sessionVersion += 1;
+    user.isFirstLogin = true;
+    await user.save({ validateModifiedOnly: true });
+    return res.json({ ok: true });
+  } catch (error) {
+    if (error.name === 'DocumentNotFoundError') {
+      return res.status(409).json({ message: 'اطلاعات کاربر تغییر کرده است. فهرست را تازه کنید.' });
+    }
+    return res.status(500).json({ message: 'بازنشانی رمز انجام نشد.' });
+  }
+}
+
 // undefined means omitted, null means invalid.
 const parseBoolean = (value) => {
   if (value === undefined) return undefined;
@@ -299,6 +335,7 @@ export const getUsers = async (req, res) => {
           canManage(req.actorRoles, user, req.roleCatalog, 'create'),
         roles: roleCodes(user, req.roleCatalog),
         canEdit: canManage(req.actorRoles, user, req.roleCatalog, 'update'),
+        canResetPassword: canResetPassword(req, user),
       })),
       pagination: {
         total,
@@ -415,7 +452,11 @@ export const updateUser = async (req, res) => {
     const contracts = user.role === 'contractor' && !user.contractNumber
       ? await Contract.find({ user: user._id }).sort({ contractNumber: 1 })
       : [];
-    const initializing = addingContractor && !user.contractNumber && !contracts.length;
+    const initializing = user.role === 'contractor' && !user.contractNumber && !contracts.length &&
+      (addingContractor || req.body.contracts !== undefined);
+    if (initializing && !addingContractor && !canManage(req.actorRoles, user, req.roleCatalog, 'create')) {
+      return res.status(403).json({ message: 'اجازه ثبت قرارداد جایگزین را ندارید.' });
+    }
     let initialRows;
     if (initializing) {
       if (req.body.contractId !== undefined) {

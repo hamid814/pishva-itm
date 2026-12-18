@@ -1,5 +1,5 @@
 import moment from 'moment-jalaali';
-import SystemSettings, { defaults } from '../models/SystemSettings.js';
+import SystemSettings, { defaults, companyLimits } from '../models/SystemSettings.js';
 import { normalizeDigits } from '../utils/normalize.js';
 import { parseDate, tehranToday } from '../utils/subscriptionFields.js';
 import { formatJalaliDate } from '../utils/date.js';
@@ -19,11 +19,28 @@ export async function defaultDueOn() {
 export async function getSettings(req, res) {
   const doc = await SystemSettings.findById('system')
     .slice('preferenceHistory', -20).slice('waterBillingHistory', -20)
-    .populate('preferenceHistory.by waterBillingHistory.by', 'name').lean();
-  const history = [...(doc?.preferenceHistory ?? []), ...(doc?.waterBillingHistory ?? [])]
+    .slice('companyHistory', -20)
+    .populate('preferenceHistory.by waterBillingHistory.by companyHistory.by', 'name').lean();
+  const history = [...(doc?.preferenceHistory ?? []), ...(doc?.waterBillingHistory ?? []), ...(doc?.companyHistory ?? [])]
     .sort((a, b) => b.at - a.at).slice(0, 20);
-  res.json({ preferences: { ...defaults, ...doc?.preferences },
+  res.json({ company: doc?.company ?? {}, preferences: { ...defaults, ...doc?.preferences },
     rules: doc?.waterBilling ?? { minDays: 0, minAmount: 0 }, history });
+}
+
+export async function saveCompany(req, res) {
+  const company = {};
+  for (const [key, limit] of Object.entries(companyLimits)) {
+    const value = req.body?.[key] ?? '';
+    if (typeof value !== 'string' || value.trim().length > limit || (key === 'name' && !value.trim())) {
+      return res.status(400).json({ message: 'نام شرکت و طول فیلدهای اطلاعات شرکت را بررسی کنید.' });
+    }
+    company[key] = value.trim();
+  }
+  await SystemSettings.updateOne({ _id: 'system' }, {
+    $set: { company },
+    $push: { companyHistory: { company, by: req.user._id, at: new Date() } },
+  }, { upsert: true, runValidators: true });
+  res.json(company);
 }
 
 export async function saveSettings(req, res) {

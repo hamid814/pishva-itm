@@ -110,7 +110,7 @@ export function CreateContract() {
 
 const columns = [
   { key: 'contractNumber', label: 'شماره قرارداد', className: 'font-medium' },
-  { key: 'owner', label: 'مالک', render: row => row.owner.name },
+  { key: 'owner', label: 'مالک', render: row => <Link className="text-primary underline" href={`/users/${row.owner.id}/file`}>{row.owner.name}</Link> },
   { key: 'area', label: 'مساحت (متر مربع)', render: row =>
     row.area?.toLocaleString('fa-IR', { maximumFractionDigits: 10 }) },
   { key: 'businessType', label: 'نوع فعالیت' },
@@ -157,6 +157,10 @@ function ContractList({ owner, accountId }) {
   const [search, setSearch] = useState(() => history.state?.contractNumber ?? '');
   const [page, setPage] = useState(1);
   const [dialog, setDialog] = useState(null);
+  const [target, setTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+  const [notice, setNotice] = useState('');
   const [revision, refresh] = useState(0);
   const [result, setResult] = useState(null);
   const query = new URLSearchParams({ ...filters, page, owner, search: search.trim() }).toString();
@@ -179,6 +183,19 @@ function ContractList({ owner, accountId }) {
   const rows = current?.contracts ?? [];
   const scopedRow = owner ? rows.find(row => row.canAdd) : undefined;
   const pages = current?.pagination?.totalPages ?? 0;
+  async function remove() {
+    setDeleting(true);
+    try {
+      const { last } = await service.remove(target);
+      setNotice('قرارداد ' + target.contractNumber + ' حذف شد.' + (last
+        ? ' اکنون می‌توانید از مدیریت کاربران، نقش «طرف قرارداد» را در ویرایش این کاربر بردارید.' : ''));
+      setTarget(null);
+      if (page > 1 && rows.length === 1) setPage(page - 1);
+      refresh(n => n + 1);
+    } catch (err) {
+      setDeleteError(err.message);
+    } finally { setDeleting(false); }
+  }
   return (
     <div className="space-y-5">
       <header className="flex flex-wrap items-center justify-between gap-3">
@@ -269,6 +286,8 @@ function ContractList({ owner, accountId }) {
                   {row.canAdd && <Button variant="outline" size="sm" onClick={() => create(row)}>
                     <Plus size={15} /> افزودن برای این مالک
                   </Button>}
+                  {row.canDelete && <Button variant="ghost" size="sm" className="text-destructive"
+                    onClick={() => { setNotice(''); setDeleteError(''); setTarget(row); }}>حذف قرارداد</Button>}
                   {!row.canEdit && '—'}
                 </td>
               </tr>
@@ -281,6 +300,18 @@ function ContractList({ owner, accountId }) {
         <span>{current?.pagination && `${current.pagination.total} قرارداد · صفحه ${page} از ${pages || 1}`}</span>
         <Button variant="outline" disabled={page >= pages} onClick={() => setPage(page + 1)}>بعدی</Button>
       </footer>
+      {notice && <p role="status">{notice}</p>}
+      {target && <Dialog open onOpenChange={open => { if (!open && !deleting) setTarget(null); }}>
+        <DialogContent dir="rtl">
+          <DialogHeader>
+            <DialogTitle>حذف قرارداد {target.contractNumber}</DialogTitle>
+            <DialogDescription>قرارداد متعلق به {target.owner.name} در صورت نداشتن سوابق وابسته حذف می‌شود. حساب کاربر و نقش‌های او باقی می‌مانند.</DialogDescription>
+          </DialogHeader>
+          {deleteError ? <p role="alert" className="text-destructive">{deleteError}</p> :
+            <Button disabled={deleting} variant="destructive" onClick={remove}>تأیید حذف قرارداد</Button>}
+          <Button disabled={deleting} variant="outline" onClick={() => setTarget(null)}>{deleteError ? 'بستن' : 'انصراف'}</Button>
+        </DialogContent>
+      </Dialog>}
       {dialog && <ContractForm {...dialog} close={() => setDialog(null)} saved={() => {
         refresh(n => n + 1);
         setDialog(null);

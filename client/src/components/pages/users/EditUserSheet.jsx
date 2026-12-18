@@ -51,6 +51,10 @@ export default function EditUserSheet({ user, open, onOpenChange, onSaved }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!formData.roles.length) {
+      setUpdateUserError('برای کاربر حداقل یک نقش دیگر انتخاب کنید.');
+      return;
+    }
 
     const payload = {
       ...formData,
@@ -202,7 +206,9 @@ export default function EditUserSheet({ user, open, onOpenChange, onSaved }) {
 
           {needsContracts && (
             <p className="text-sm text-muted-foreground">
-              برای افزودن نقش طرف قرارداد، شماره و مساحت حداقل یک قرارداد را وارد کنید.
+              {user.roles.includes('contractor')
+                ? 'این کاربر قراردادی ندارد. تیک طرف قرارداد را بردارید یا قرارداد جایگزین ثبت کنید.'
+                : 'برای افزودن نقش طرف قرارداد، شماره و مساحت حداقل یک قرارداد را وارد کنید.'}
             </p>
           )}
 
@@ -231,20 +237,6 @@ export default function EditUserSheet({ user, open, onOpenChange, onSaved }) {
             </div>
           )}
 
-          {/* اطلاعات حساب کاربری */}
-          <div className="space-y-4">
-            <h3 className="font-semibold text-sm">اطلاعات حساب کاربری</h3>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className={fieldClass}>
-                <Label>رمز عبور</Label>
-                <Input
-                  value="برای تغییر رمز عبور از بخش مدیریت رمز استفاده کنید"
-                  disabled
-                />
-              </div>
-            </div>
-          </div>
 
           {updateUserError && (
             <p role="alert" className="text-sm text-destructive">{updateUserError}</p>

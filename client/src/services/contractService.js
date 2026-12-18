@@ -1,6 +1,9 @@
 import api from '@/lib/api';
 
 export default {
+  remove: row => api('/contracts/' + row.contractNumber, {
+    method: 'DELETE', body: { id: row._id, updatedAt: row.updatedAt },
+  }),
   availability: (number, signal) =>
     api('/contracts/' + number + '/availability', { signal, cache: 'no-store' }),
   list: (filters, signal) =>

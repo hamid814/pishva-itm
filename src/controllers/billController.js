@@ -1,5 +1,6 @@
 import Payment from '../models/Payment.js';
 import Bill from '../models/Bill.js';
+import SystemSettings from '../models/SystemSettings.js';
 import Contract from '../models/Contract.js';
 import User from '../models/User.js';
 import WaterReading from '../models/WaterReading.js';
@@ -48,7 +49,8 @@ export async function billDetails(req, res) {
   const bill = await Bill.findById(req.params.id).populate('contractor issuedBy cancellation.by', 'name')
     .populate('lines.contracts', 'contractNumber').lean();
   if (!bill) return missing(res);
-  res.json({ bill });
+  const settings = await SystemSettings.findById('system').select('company').lean();
+  res.json({ bill, company: settings?.company });
 }
 
 // Preserve a shared boundary, including bills issued before adjacentBill was introduced.

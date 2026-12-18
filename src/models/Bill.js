@@ -1,5 +1,4 @@
 import mongoose from 'mongoose';
-import { randomUUID } from 'node:crypto';
 import { parseDate } from '../utils/subscriptionFields.js';
 import { normalizeDigits } from '../utils/normalize.js';
 import Service, { sourceTypes } from './Service.js';
@@ -35,9 +34,12 @@ const line = new mongoose.Schema({
   water,
 });
 
+const BillCounter = mongoose.model('BillCounter', new mongoose.Schema({
+  _id: String, sequence: Number,
+}, { versionKey: false }));
+
 const schema = new mongoose.Schema({
-  number: { type: String, required: true, unique: true, immutable: true,
-    default: () => 'B-' + randomUUID().replaceAll('-', '').slice(0, 16).toUpperCase() },
+  number: { type: String, required() { return !this.isNew; }, unique: true, immutable: true },
   contractor: ref('User'),
   issuedBy: ref('User'),
   issuance: { type: String, enum: ['manual', 'smart'], default: 'manual' },
@@ -163,6 +165,15 @@ schema.pre('validate', async function () {
 function track(bill) { bill.$locals.originalStatus = bill.status; }
 schema.post('init', track);
 schema.post('save', track);
+// Previews validate without saving. Reserve a number only after validation succeeds.
+schema.pre('save', async function () {
+  if (!this.isNew || this.number) return;
+  const year = this.issuedOn.slice(0, 4);
+  const counter = await BillCounter.findOneAndUpdate(
+    { _id: year }, { $inc: { sequence: 1 } }, { upsert: true, returnDocument: 'after' },
+  );
+  this.number = year + '-' + String(counter.sequence).padStart(5, '0');
+});
 schema.pre('save', function () {
   const original = this.$locals.originalStatus;
   if (!original || original === 'draft') return;

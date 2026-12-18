@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'wouter';
-import { UserPlus, Search, RefreshCw, Pencil } from 'lucide-react';
+import { UserPlus, Search, RefreshCw, Pencil, KeyRound } from 'lucide-react';
+import api from '@/lib/api';
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 
 import { useStore } from '@/store/store';
 import { useShallow } from 'zustand/react/shallow';
@@ -26,6 +28,43 @@ const defaultVisibleColumns = columns
   .filter((column) => column.default)
   .map((column) => column.key);
 
+function ResetPassword({ user, close }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [done, setDone] = useState(false);
+  async function submit(event) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const password = form.get('password');
+    if (password !== form.get('confirm')) return setError('تکرار رمز با رمز موقت یکسان نیست.');
+    setBusy(true);
+    setError('');
+    try {
+      await api('/users/' + user._id + '/reset-password', { method: 'POST', body: { password } });
+      setDone(true);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <Dialog open onOpenChange={open => { if (!open && !busy) close(); }}>
+    <DialogContent dir="rtl">
+      <DialogTitle>بازنشانی رمز {user.name} ({user.phoneNumber})</DialogTitle>
+      <DialogDescription>
+        {done ? 'رمز موقت ثبت شد. کاربر باید پس از ورود رمز خودش را انتخاب کند.'
+          : 'با ثبت رمز موقت، نشست‌های قبلی کاربر بسته می‌شوند و تغییر رمز در ورود بعدی الزامی است.'}
+      </DialogDescription>
+      {done ? <Button onClick={close}>بستن</Button> : <form onSubmit={submit} className="space-y-4">
+        <label className="block">رمز موقت<Input type="password" dir="ltr" name="password" autoComplete="new-password" required /></label>
+        <label className="block">تکرار رمز موقت<Input type="password" dir="ltr" name="confirm" autoComplete="new-password" required /></label>
+        {error && <p role="alert" className="text-destructive">{error}</p>}
+        <Button disabled={busy} type="submit">ثبت رمز موقت</Button>
+      </form>}
+    </DialogContent>
+  </Dialog>;
+}
+
 export default function Users() {
   const account = useStore(state => state.user);
   const roleLabels = Object.fromEntries(account.roleOptions.map(r => [r.code, r.name]));
@@ -46,6 +85,7 @@ export default function Users() {
   const [isActive, setIsActive] = useState('');
   const [page, setPage] = useState(1);
   const [selectedUser, setSelectedUser] = useState(null);
+  const [resetTarget, setResetTarget] = useState(null);
 
   // Visible columns
   const [visibleColumns, setVisibleColumns] = useState(() => {
@@ -262,6 +302,11 @@ export default function Users() {
                   <tr key={user._id} className="border-t hover:bg-muted/30">
                     {visibleColumnDefinitions.map((column) => {
                       let value = user[column.key];
+                      if (column.key === 'name' && (user.role === 'contractor' || user.contractNumber || user.contracts?.length)) {
+                        value = <Link href={`/users/${user._id}/file`} className="text-primary underline underline-offset-4">
+                          {user.name} · پرونده
+                        </Link>;
+                      }
 
                       if (column.key === 'contractCount') {
                         const count = (user.contracts?.length ?? 0) + (user.contractNumber ? 1 : 0);
@@ -302,6 +347,10 @@ export default function Users() {
                       >
                         <Pencil size={16} />
                       </Button>
+                      {user.canResetPassword && <Button variant="ghost" size="icon"
+                        onClick={() => setResetTarget(user)} title="بازنشانی رمز عبور" aria-label="بازنشانی رمز عبور">
+                        <KeyRound size={16} />
+                      </Button>}
                     </td>
                   </tr>
                 ))
@@ -340,6 +389,7 @@ export default function Users() {
           </Button>
         </div>
       </div>
+      {resetTarget && <ResetPassword user={resetTarget} close={() => setResetTarget(null)} />}
       {selectedUser && <EditUserSheet
         key={selectedUser._id}
         user={selectedUser}

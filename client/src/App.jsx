@@ -10,6 +10,8 @@ import Login from '@/components/pages/auth/Login.jsx';
 
 import Dashboard from './components/pages/Dashboard';
 import Users from './components/pages/users/Users';
+import ContractorFile from './components/pages/users/ContractorFile';
+import ContractorFiles from './components/pages/contracts/ContractorFiles';
 import Roles from './components/pages/users/Roles';
 import Contracts, { CreateContract } from './components/pages/contracts/Contracts';
 import Subscriptions, { CreateSubscription } from './components/pages/water/Subscriptions';
@@ -57,7 +59,10 @@ export default function App() {
                     <Route path="/users/new" component={CreateUser} />
                     <Route path="/users/roles" component={Roles} />
                     <Route path="/users" component={Users} />
+                    <Route path="/users/:id/file" component={ContractorFile} />
                     <Route path="/contracts/new" component={CreateContract} />
+                    <Route path="/contracts/files" component={ContractorFiles} />
+                    <Route path="/contracts/files/:id">{params => <ContractorFile params={params} directory />}</Route>
                     <Route path="/contracts" component={Contracts} />
                     <Route path="/water/subscriptions/new" component={CreateSubscription} />
                     <Route path="/water/subscriptions" component={Subscriptions} />

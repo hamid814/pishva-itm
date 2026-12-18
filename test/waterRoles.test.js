@@ -25,6 +25,7 @@ test('reader can select streets without access to user records or street managem
 test('water permissions separate reporting, billing, operations and settings', () => {
   const expected = {
     readSubscriptions: ['admin', 'accountant', 'boardmember', 'meterreader'],
+    deleteSubscriptions: [],
     readAnomalies: ['admin', 'accountant', 'boardmember'],
     createBills: ['admin', 'accountant'],
     autoCreateBills: ['admin', 'accountant'],
@@ -59,11 +60,14 @@ test('own edits stop at Tehran midnight, active bills block even superusers', ()
 
 test('existing role updates only add water and bill permissions', async t => {
   const updates = t.mock.method(Role, 'updateOne', async () => ({}));
+  const cleanup = t.mock.method(Role, 'updateMany', async () => ({}));
   await addWaterPermissions();
+  assert.deepEqual(cleanup.mock.calls[0].arguments[0], { code: { $ne: 'superuser' }, permissions: p.deleteSubscriptions });
   assert.deepEqual(updates.mock.calls.map(call => call.arguments[0].code).sort(),
     ['accountant', 'admin', 'boardmember', 'meterreader', 'superuser']);
   for (const { arguments: [filter, update] } of updates.mock.calls) {
-    const grants = roles(filter.code)[0].permissions.filter(code => /^(water|bills)\./.test(code));
+    const grants = roles(filter.code)[0].permissions.filter(code =>
+      /^(water|bills)\./.test(code));
     assert.deepEqual(update, { $addToSet: { permissions: { $each: grants } } });
   }
 });

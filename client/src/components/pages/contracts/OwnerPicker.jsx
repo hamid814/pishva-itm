@@ -3,7 +3,7 @@ import userService from '@/services/userService';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
-export default function OwnerPicker({ select }) {
+export default function OwnerPicker({ select, renderOwner }) {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [result, setResult] = useState(null);
@@ -29,7 +29,7 @@ export default function OwnerPicker({ select }) {
 
   const pages = current?.pagination?.totalPages ?? 0;
   return (
-    <div className="grid h-[min(26rem,55dvh)] min-w-0 grid-rows-[auto_minmax(0,1fr)_2rem] gap-3">
+    <div className={renderOwner ? 'min-w-0 space-y-4' : 'grid h-[min(26rem,55dvh)] min-w-0 grid-rows-[auto_minmax(0,1fr)_2rem] gap-3'}>
       <Input type="search" aria-label="جست‌وجوی مالک" value={search}
         placeholder="نام، موبایل، شناسه ملی یا شماره قرارداد"
         onChange={event => { setSearch(event.target.value); setPage(1); }} />
@@ -42,7 +42,7 @@ export default function OwnerPicker({ select }) {
           </div>
         )}
         {current?.users?.length === 0 && <p role="status" className="py-8 text-center text-muted-foreground">مالکی پیدا نشد.</p>}
-        {current?.users?.map(user => (
+        {current?.users?.map(renderOwner ?? (user => (
           <button key={user._id} type="button" disabled={!user.canAddContract}
             onClick={() => select({ id: user._id, name: user.name, phoneNumber: user.phoneNumber })}
             className="flex w-full flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-right enabled:hover:bg-muted disabled:opacity-60">
@@ -52,7 +52,7 @@ export default function OwnerPicker({ select }) {
               ? <span className="text-xs text-primary">انتخاب</span>
               : <span className="text-xs">افزودن قرارداد برای این مالک ممکن نیست</span>}
           </button>
-        ))}
+        )))}
       </div>
       {pages > 1 && (
         <div className="flex items-center justify-between">

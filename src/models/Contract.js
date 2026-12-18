@@ -61,4 +61,11 @@ const schema = new mongoose.Schema({
 schema.index({ contractNumber: 1 }, { unique: true });
 schema.index({ user: 1, contractNumber: 1 });
 
+export const DeletedContract = mongoose.model('DeletedContract', new mongoose.Schema({
+  contract: { type: mongoose.Schema.Types.Mixed, required: true },
+  deletedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+  deletedAt: { type: Date, default: Date.now },
+  embedded: Boolean,
+}));
+
 export default mongoose.model('Contract', schema);

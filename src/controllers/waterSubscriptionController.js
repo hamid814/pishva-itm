@@ -1,5 +1,8 @@
 import mongoose from 'mongoose';
 import WaterSubscription from '../models/WaterSubscription.js';
+import DeletedWaterSubscription from '../models/DeletedWaterSubscription.js';
+import WaterReading from '../models/WaterReading.js';
+import Bill from '../models/Bill.js';
 import Street from '../models/Street.js';
 import { parseContractNumber } from '../models/Contract.js';
 import { normalizeDigits } from '../utils/normalize.js';
@@ -210,6 +213,32 @@ export async function listSubscriptions(req, res) {
   const [{ items, count }] = await WaterSubscription.aggregate(pipeline);
   const total = count[0]?.total ?? 0;
   res.json({ subscriptions: items.map(serialize), pagination: { page: number, total, totalPages: Math.ceil(total / pageSize) } });
+}
+
+export async function deleteSubscription(req, res) {
+  if (!req.actorRoles.some(r => r.isActive && r.code === 'superuser')) {
+    return res.status(403).json({ message: 'فقط سوپریوزر اجازه حذف انشعاب دارد.' });
+  }
+  const { id } = req.params;
+  if (!isId(id)) return invalidId(res);
+  const branch = await WaterSubscription.findById(id).select('+billedPeriods').lean();
+  if (!branch) return notFound(res);
+  const conflict = () => res.status(409).json({ message: 'انشعاب تغییر کرده است. فهرست را به‌روز کنید.' });
+  if (req.body?.updatedAt !== branch.updatedAt?.toISOString()) return conflict();
+  if (branch.billedPeriods?.length || await Bill.exists({ 'lines.sourceId': id })) {
+    return res.status(409).json({ message: 'انشعاب دارای سابقه قبض قابل حذف نیست.' });
+  }
+  if (await WaterReading.exists({ subscription: id })) {
+    return res.status(409).json({ message: 'انشعاب دارای سابقه بازدید یا قرائت قابل حذف نیست.' });
+  }
+  // Archive first so a standalone MongoDB failure cannot lose the original record.
+  const archive = await DeletedWaterSubscription.create({ subscription: branch, deletedBy: req.user._id });
+  const result = await WaterSubscription.deleteOne({ _id: id, __v: branch.__v, updatedAt: branch.updatedAt });
+  if (!result.deletedCount) {
+    await DeletedWaterSubscription.deleteOne({ _id: archive._id });
+    return conflict();
+  }
+  res.json({ id });
 }
 
 export async function saveSubscription(req, res) {

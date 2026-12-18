@@ -34,10 +34,13 @@ export async function saveRole(req, res) {
       grants.some(p => !Object.values(permissions).includes(p))) {
     return res.status(400).json({ message: 'نام، کد یا مجوزهای نقش معتبر نیست.' });
   }
+  if (grants.includes(permissions.deleteSubscriptions)) {
+    return res.status(403).json({ message: 'حذف انشعاب فقط برای سوپریوزر مجاز است.' });
+  }
   if ([...grants, ...(current?.permissions ?? [])].some(p => !hasPermission(req.actorRoles, p))) {
     return res.status(403).json({ message: 'فقط مجوزهای خودتان را می‌توانید مدیریت کنید.' });
   }
-  const data = { name: name.trim(), permissions: grants, isActive };
+  const data = { name: name.trim(), permissions: grants, isActive, companyAccountsConfigured: true };
   try {
     if (!current) return res.status(201).json({ role: await Role.create({ ...data, code }) });
     const role = updatedAt === current.updatedAt?.toISOString() && await Role.findOneAndUpdate(

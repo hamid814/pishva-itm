@@ -6,12 +6,16 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
 const modules = {
+  contracts: 'قراردادها',
+  companyAccounts: 'حساب‌های شرکت',
   users: 'کاربران', contractors: 'طرف‌های قرارداد', 'water.subscriptions': 'اشتراک آب',
   'water.readings': 'قرائت', 'water.anomalies': 'مغایرت‌ها',
   'water.tariffs': 'تعرفه آب', 'water.settings': 'تنظیمات آب', bills: 'قبوض',
 };
 const columns = { read: 'مشاهده', create: 'ایجاد', update: 'ویرایش' };
+const manageColumn = { 'water.tariffs': 'create', 'water.settings': 'update' };
 const extra = {
+  delete: 'حذف انشعاب',
   'events.create': 'ثبت رویداد', 'connection.update': 'تغییر اتصال',
   updateOwn: 'ویرایش قرائت خود', estimate: 'برآورد', review: 'بررسی',
   manage: 'مدیریت', autoCreate: 'صدور خودکار', cancel: 'ابطال',
@@ -88,10 +92,10 @@ export default function Roles() {
     const checked = draft.permissions.includes(key);
     return <label key={key} className="inline-flex items-center gap-2 py-1" title={key}>
       <input type="checkbox" className="size-4 accent-blue-600" aria-label={key}
-        disabled={!user.permissions.includes(key)} checked={checked}
+        disabled={key === 'water.subscriptions.delete' || !user.permissions.includes(key)} checked={checked}
         onChange={() => change({ permissions: checked
           ? draft.permissions.filter(p => p !== key) : [...draft.permissions, key] })} />
-      {label}
+      {key === 'contracts.delete' ? 'حذف قرارداد' : label}
     </label>;
   }
 
@@ -131,15 +135,17 @@ export default function Roles() {
                 {['بخش', ...Object.values(columns), 'سایر مجوزها'].map(h => <th className="p-3" key={h}>{h}</th>)}
               </tr></thead>
               <tbody>{Object.entries(modules).map(([prefix, title]) => {
+                const rowActions = Object.keys(columns).map(a =>
+                  manageColumn[prefix] === a ? 'manage' : a);
                 const actions = catalog.permissions.filter(p => p.startsWith(prefix + '.'))
                   .map(p => p.slice(prefix.length + 1));
                 return <tr key={prefix} className="border-t">
                   <th scope="row" className="p-3 text-right font-medium">{title}</th>
-                  {Object.keys(columns).map(a => <td key={a}>
+                  {rowActions.map(a => <td key={a}>
                     {actions.includes(a) ? checkbox(prefix + '.' + a) : '—'}
                   </td>)}
                   <td className="flex flex-wrap gap-x-4 p-2 text-xs">
-                    {actions.filter(a => !Object.hasOwn(columns, a)).map(a => checkbox(prefix + '.' + a, extra[a] ?? a))}
+                    {actions.filter(a => !rowActions.includes(a)).map(a => checkbox(prefix + '.' + a, extra[a] ?? a))}
                   </td>
                 </tr>;
               })}</tbody>

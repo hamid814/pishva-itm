@@ -21,12 +21,18 @@ const roleSchema = new mongoose.Schema({
       message: 'مجوز تکراری مجاز نیست.',
     },
   },
+  companyAccountsConfigured: { type: Boolean, default: true },
   isActive: { type: Boolean, required: true, default: true },
 }, { timestamps: true });
 
 roleSchema.statics.catalog = async function () {
   const roles = await this.find().lean();
   for (const role of roles) {
+    // Legacy roles lack the marker. An explicit revocation must survive subsequent logins.
+    if (!role.companyAccountsConfigured && ['contractor', 'superuser'].includes(role.code) &&
+        !role.permissions.includes(permissions.readCompanyAccounts)) {
+      role.permissions.push(permissions.readCompanyAccounts);
+    }
     if (role.code === 'contractor' && role.name === 'پیمانکار') {
       role.name = 'طرف قرارداد';
     }

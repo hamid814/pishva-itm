@@ -1,8 +1,14 @@
 import {
   Building2,
 } from 'lucide-react';
+import { useStore } from '@/store/store';
+import ContractorFile from './users/ContractorFile';
 
 export default function Dashboard() {
+  const user = useStore(state => state.user);
+  if (user?.roles?.includes('contractor') && user.roleOptions?.some(r => r.code === 'contractor' && r.isActive)) {
+    return <ContractorFile key={user.id} personal canSeeAccounts={user.permissions.includes('companyAccounts.read')} />;
+  }
   return (
     <div className="space-y-6 pb-8" dir="rtl">
       {/* Welcome */}

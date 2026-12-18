@@ -68,6 +68,9 @@ export default function Sidebar({ collapsed }) {
       ? [['قرارداد جدید', '/contracts/new', PlusCircle]]
       : []),
     ['مدیریت قراردادها', '/contracts', List],
+    ...(user?.permissions?.includes('users.read')
+      ? [['پرونده طرف‌های قرارداد', '/contracts/files', Users]]
+      : []),
   ];
   const waterItems = [
     [

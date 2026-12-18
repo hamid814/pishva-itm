@@ -6,13 +6,39 @@ import Contract from '../src/models/Contract.js';
 import Payment from '../src/models/Payment.js';
 import BankAccount from '../src/models/BankAccount.js';
 import SystemSettings from '../src/models/SystemSettings.js';
-import { createPayment, reviewPayment, listPayments } from '../src/controllers/paymentController.js';
+import { createPayment, reviewPayment, listPayments, paymentOptions } from '../src/controllers/paymentController.js';
+import { myReceipts } from '../src/controllers/receiptController.js';
+import { listCheques, resolveCheque } from '../src/controllers/chequeController.js';
 import User from '../src/models/User.js';
 import { tehranToday } from '../src/utils/subscriptionFields.js';
 
 const id = () => new mongoose.Types.ObjectId();
 const response = () => ({ status(code) { this.code = code; return this; }, json(body) { this.body = body; } });
-const accountant = [{ code: 'accountant', isActive: true }];
+const accountant = [{ code: 'accountant', isActive: true, permissions: ['companyAccounts.read'] }];
+
+test('without company account access, histories omit account choices and writes are denied', async t => {
+  t.mock.method(BankAccount, 'find', () => assert.fail('must not fetch account list'));
+  t.mock.method(SystemSettings, 'preferencesForUse', async () => ({ chequeDays: 2 }));
+  for (const model of [Bill, Payment]) t.mock.method(model, 'find', () => ({
+    sort() { return this; }, select() { return this; }, populate() { return this; }, lean: () => [],
+  }));
+  const req = request();
+  req.actorRoles = [{ code: 'admin', isActive: true, permissions: ['bills.read'] }];
+  const res = response();
+  res.set = () => res;
+  for (const load of [paymentOptions, listCheques, myReceipts]) {
+    if (load === myReceipts) req.actorRoles = [{ code: 'contractor', isActive: true, permissions: [] }];
+    res.body = null;
+    await load(req, res);
+    assert.deepEqual(res.body.accounts, []);
+    assert.equal(res.body.canSelectAccount, false);
+    await createPayment(req, res);
+    assert.equal(res.code, 403);
+  }
+  const denied = response();
+  await resolveCheque({ actorRoles: [], params: {}, body: { action: 'clear' } }, denied);
+  assert.equal(denied.code, 403);
+});
 test('payment search matches a Persian contract number through bill lines', async t => {
   const contract = id(), bill = id();
   t.mock.method(Contract, 'findOne', filter => {

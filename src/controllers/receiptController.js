@@ -1,6 +1,8 @@
 import Payment from '../models/Payment.js';
+import { canReadCompanyAccounts } from '../rbac.js';
 import Bill from '../models/Bill.js';
 import BankAccount from '../models/BankAccount.js';
+import SystemSettings from '../models/SystemSettings.js';
 import { isId } from '../utils/subscriptionFields.js';
 
 const has = (req, ...codes) => req.actorRoles.some(r => r.isActive && codes.includes(r.code));
@@ -19,16 +21,31 @@ export async function ownBill(req, res, next) {
 }
 
 const fields = 'bill amount tracking method receivedOn status destination review.reason createdAt';
+const visibleBills = ['issued', 'partial', 'paid', 'cancelled'];
+
+export async function myBillDetails(req, res) {
+  const bill = isId(req.params.id) && await Bill.findOne({
+    _id: req.params.id, contractor: req.user._id, status: { $in: visibleBills },
+  }).select('number contractor issuedOn dueOn issuance status settlementNumber subtotal tax total paid previousBalance cancellation.at ' +
+    'lines._id lines.serviceTitle lines.contracts lines.quantity lines.unit lines.rate lines.amount lines.tax lines.deduction ' +
+    'lines.deductedTax lines.total lines.paid lines.water.start lines.water.end lines.water.days lines.water.isEstimated')
+    .populate('contractor', 'name').populate('lines.contracts', 'contractNumber').lean();
+  if (!bill) return res.status(404).json({ message: 'قبض پیدا نشد.' });
+  const settings = await SystemSettings.findById('system').select('company').lean();
+  res.set('Cache-Control', 'no-store').json({ bill, company: settings?.company });
+}
+
 export async function myReceipts(req, res) {
+  const canSelectAccount = canReadCompanyAccounts(req);
   const contractor = req.user._id;
   const [bills, accounts, receipts] = await Promise.all([
-    Bill.find({ contractor, status: { $in: ['issued', 'partial'] }, $expr: { $gt: ['$total', '$paid'] } })
-      .select('number issuedOn dueOn total paid').sort({ dueOn: 1 }).lean(),
-    BankAccount.find({ isActive: true }).select('title bank accountNumber iban').lean(),
-    Payment.find({ contractor, submittedByContractor: true }).select(fields)
+    Bill.find({ contractor, status: { $in: visibleBills } })
+      .select('number issuedOn dueOn total paid status lines.serviceTitle').sort({ issuedOn: -1, _id: -1 }).lean(),
+    canSelectAccount ? BankAccount.find({ isActive: true }).select('title bank accountNumber iban').lean() : [],
+    Payment.find({ contractor }).select(fields + ' submittedByContractor allocations.bill allocations.amount')
       .sort({ createdAt: -1 }).populate('bill', 'number').lean(),
   ]);
-  res.set('Cache-Control', 'no-store').json({ bills, accounts, receipts });
+  res.set('Cache-Control', 'no-store').json({ bills, accounts, receipts, canSelectAccount });
 }
 
 export async function inbox(req, res) {

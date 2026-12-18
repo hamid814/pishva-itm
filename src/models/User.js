@@ -74,6 +74,7 @@ const UserSchema = new mongoose.Schema({
       message: 'کد ملی یا شناسه ملی واردشده معتبر نیست.',
     },
   },
+  sessionVersion: { type: Number, default: 0 },
   isFirstLogin: {
     type: Boolean,
     default: true,
@@ -160,7 +161,7 @@ UserSchema.pre('save', async function () {
 
 // Sign JWT and return
 UserSchema.methods.getSignedJwtToken = function () {
-  return jwt.sign({ id: this._id }, process.env.JWT_SECRET, {
+  return jwt.sign({ id: this._id, version: this.sessionVersion }, process.env.JWT_SECRET, {
     expiresIn: process.env.JWT_EXPIRE,
   });
 };

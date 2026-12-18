@@ -72,8 +72,8 @@ test('subscription HTTP routes with a disposable local database', {
   process.env.JWT_SECRET = randomUUID();
   async function request(role, method, path, status, body) {
     const token = jwt.sign({ id: users[role] }, process.env.JWT_SECRET);
-    const endpoint = path.startsWith('/cheques') || path.startsWith('/receipts/') || path.startsWith('/bank-accounts') || path === '/system-settings' || path.startsWith('/bills') || path.startsWith('/contracts?') || path.startsWith('/users') || path.startsWith('/water/')
-      ? path : '/water/subscriptions' + path;
+    const endpoint = path.startsWith('/roles') || path.startsWith('/cheques') || path.startsWith('/receipts/') || path.startsWith('/bank-accounts') || path === '/system-settings' || path.startsWith('/bills') || path.startsWith('/contracts') || path.startsWith('/users') || path.startsWith('/water/')
+      || path.startsWith('/contractors/') ? path : '/water/subscriptions' + path;
     const response = await fetch('http://127.0.0.1:' + server.address().port + '/api' + endpoint, {
       method, headers: { Cookie: 'token=' + token, ...(body instanceof FormData ? {} : { 'Content-Type': 'application/json' }) },
       body: body instanceof FormData ? body : JSON.stringify(body),
@@ -112,6 +112,31 @@ test('subscription HTTP routes with a disposable local database', {
   };
   await request('employee', 'GET', '', 403);
   await request('meterreader', 'POST', '', 403, fields);
+  const mistaken = await request('admin', 'POST', '', 201, fields);
+  const listedBranch = (await request('admin', 'GET', '', 200)).subscriptions[0];
+  const deletion = { updatedAt: listedBranch.updatedAt };
+  const catalog = await request('superuser', 'GET', '/roles', 200);
+  const grant = 'water.subscriptions.delete';
+  assert.ok(catalog.permissions.includes(grant));
+  const adminRole = catalog.roles.find(r => r.code === 'admin');
+  const otherRole = catalog.roles.find(r => r.code === 'accountant');
+  await request('superuser', 'PUT', '/roles/' + otherRole._id, 403,
+    { ...otherRole, permissions: [...otherRole.permissions, grant] });
+  assert.deepEqual(catalog.roles.filter(r => r.permissions.includes(grant)).map(r => r.code), ['superuser']);
+  await request('superuser', 'PUT', '/roles/' + adminRole._id, 403,
+    { ...adminRole, permissions: [...adminRole.permissions, grant] });
+  await Role.updateOne({ code: 'admin' }, { $addToSet: { permissions: grant } });
+  await request('admin', 'DELETE', '/' + mistaken.id, 403, deletion);
+  await Role.updateOne({ code: 'admin' }, { $pull: { permissions: grant } });
+  for (const role of ['admin', 'accountant', 'meterreader', 'employee']) {
+    await request(role, 'DELETE', '/' + mistaken.id, 403, deletion);
+  }
+  await request('superuser', 'DELETE', '/' + mistaken.id, 409, { updatedAt: 'stale' });
+  await request('superuser', 'DELETE', '/' + mistaken.id, 200, deletion);
+  await request('admin', 'GET', '/' + mistaken.id, 404);
+  const archived = await mongoose.model('DeletedWaterSubscription').findOne({ deletedBy: users.superuser });
+  assert.equal(String(archived.subscription._id), mistaken.id);
+  assert.equal(archived.subscription.contracts.length, 2);
   const { id } = await request('admin', 'POST', '', 201, fields);
   await request('meterreader', 'GET', '/water/reports', 403);
   const overview = await request('accountant', 'GET', '/water/reports', 200);
@@ -177,6 +202,9 @@ test('subscription HTTP routes with a disposable local database', {
   }
   const { contracts: ignored, ...meter } = fields;
   const water = { mode: 'new', fields: meter };
+  // These actors assign the contractor role or select a destination for payments.
+  await Role.updateMany({ code: { $in: ['admin', 'accountant'] } },
+    { $addToSet: { permissions: 'companyAccounts.read' } });
   const customer = {
     name: 'Test', title: 'Test', phoneNumber: '09121234567', password: 'test',
     nationalId: '1234567891', naturalOrLegal: 'natural', roles: ['contractor'],
@@ -246,6 +274,11 @@ test('subscription HTTP routes with a disposable local database', {
   await request('meterreader', 'POST', readings, 400, { ...actual, readingDate: '1500-01-01' });
   await request('meterreader', 'POST', readings, 400, { ...actual, createdBy: users.admin });
   await request('meterreader', 'POST', readings, 201, actual);
+  const tryDelete = async () => {
+    const { subscription } = await request('admin', 'GET', '/' + id, 200);
+    return request('superuser', 'DELETE', '/' + id, 409, { updatedAt: subscription.updatedAt });
+  };
+  assert.match((await tryDelete()).message, /قرائت/);
   await request('meterreader', 'POST', readings, 409, actual);
   await request('admin', 'POST', readings, 201, estimate);
   await request('admin', 'POST', readings, 409, estimate);
@@ -399,6 +432,7 @@ test('subscription HTTP routes with a disposable local database', {
   assert.equal((await request('admin', 'GET', bills, 200)).bills.length, 0);
   await request('admin', 'POST', bills, 409, { ...period, token: 'stale' });
   const issued = await request('admin', 'POST', bills, 201, { ...period, token: quote.token, total: 1 });
+  assert.match((await tryDelete()).message, /قبض/);
   assert.equal(issued.total, quote.total);
   assert.ok(issued.number);
   await request('admin', 'POST', bills, 409, { ...period, token: quote.token });
@@ -494,9 +528,34 @@ test('subscription HTTP routes with a disposable local database', {
   await request('superuser', 'POST', paymentReviewPath, 200, { action: 'cancel', ...reason });
   assert.equal((await request('admin', 'GET', receipts, 200)).payments[0].status, 'cancelled');
   const mine = await request('contractor', 'GET', '/receipts/mine', 200);
+  const payableBill = mine.bills.find(b => ['issued', 'partial'].includes(b.status) && b.total > b.paid);
+  assert.ok(payableBill.lines[0].serviceTitle);
+  const ownPath = '/receipts/bills/' + payableBill._id;
+  const personalBill = (await request('contractor', 'GET', ownPath, 200)).bill;
+  assert.equal(personalBill.number, payableBill.number);
+  assert.equal(personalBill.issuedBy, undefined);
+  assert.ok(personalBill.lines[0].contracts[0].contractNumber);
+  const filePath = '/contractors/me/file';
+  await request('admin', 'GET', filePath, 403);
+  await request('contractor', 'GET', '/users/' + users.contractor + '/file', 403);
+  const file = await request('contractor', 'GET', filePath + '?id=' + users.admin, 200);
+  assert.equal(file.owner._id, String(users.contractor));
+  assert.equal(file.owner.password, undefined);
+  assert.deepEqual(file.bills.map(b => b._id), mine.bills.map(b => b._id));
+  assert.ok(file.bills.every(b => b.status !== 'draft' && !b.issuedBy && b.lines[0]._id));
+  assert.deepEqual(file.payments.map(p => p._id).sort(), mine.receipts.map(p => p._id).sort());
+  assert.ok(file.payments.every(p => !p.createdBy && !p.review && !p.destination));
+  const ownedIds = (await Contract.find({ user: users.contractor })).map(c => String(c._id)).sort();
+  assert.deepEqual(file.contracts.map(c => c._id).sort(), ownedIds);
+  assert.ok(file.subscriptions.length && file.subscriptions.every(s => s.contracts.every(id => ownedIds.includes(id))));
+  await request('admin', 'GET', ownPath, 403);
+  assert.ok(mine.receipts.some(r => r.status === 'cancelled'));
   const upload = withPhoto(jpeg);
   upload.set('reading', JSON.stringify({ ...receipt, requestId: randomUUID() }));
-  const proof = await request('contractor', 'POST', '/receipts/bills/' + mine.bills[0]._id, 201, upload);
+  const proof = await request('contractor', 'POST', ownPath, 201, upload);
+  const sent = (await request('contractor', 'GET', '/receipts/mine', 200)).receipts.find(r => r._id === proof.id);
+  assert.equal(sent.bill._id, payableBill._id);
+  assert.equal(sent.receiptPhoto, undefined);
   assert.equal(proof.status, 'review');
   const proofPath = '/receipts/' + proof.id;
   await request('contractor', 'GET', '/receipts/inbox', 403);
@@ -642,4 +701,68 @@ test('subscription HTTP routes with a disposable local database', {
   await request('admin', 'POST', '/bills/' + record._id + '/cancel', 200, reason);
   await request('admin', 'POST', path + '/preview', 200, provisional);
   }
+
+  const removeContract = async (number, status, role = 'superuser') => {
+    const list = await request(role, 'GET', '/contracts?search=' + number, 200);
+    const row = list.contracts.find(c => c.contractNumber === number);
+    assert.equal(row.canDelete, role === 'superuser');
+    return request(role, 'DELETE', '/contracts/' + number, status, { id: row._id, updatedAt: row.updatedAt });
+  };
+  await removeContract(201, 409);
+  await removeContract(202, 403, 'admin');
+  assert.equal((await removeContract(202, 200)).last, false);
+  await request('superuser', 'PUT', '/users/' + user._id, 409, { roles: ['employee'] });
+  const created = await request('superuser', 'POST', '/users', 201, {
+    ...customer, phoneNumber: '09121112233', nationalId: '0084575948',
+    contracts: [{ contractNumber: 801, area: 50 }],
+  });
+  const editPath = '/users/' + created.user._id;
+  assert.equal((await removeContract(801, 200)).last, true);
+  await request('superuser', 'PUT', editPath, 200, { contracts: [{ contractNumber: 802, area: 50 }] });
+  await removeContract(802, 200);
+  await User.collection.updateOne({ _id: new mongoose.Types.ObjectId(created.user._id) },
+    { $set: { contractNumber: 803, area: 60 } });
+  assert.equal((await removeContract(803, 200)).last, true);
+  assert.equal((await User.findById(created.user._id)).phoneNumber, '09121112233');
+  const reset = editPath + '/reset-password';
+  const temporary = { password: 'temporary-123' };
+  await request('employee', 'POST', reset, 403, temporary);
+  await request('admin', 'POST', '/users/' + users.superuser + '/reset-password', 403, temporary);
+  const employeeRole = roles.find(r => r.code === 'employee')._id;
+  await User.updateOne({ _id: created.user._id }, { $addToSet: { roles: employeeRole } });
+  await request('admin', 'POST', reset, 403, temporary);
+  await User.updateOne({ _id: created.user._id }, { $pull: { roles: employeeRole } });
+  await request('admin', 'POST', reset, 200, temporary);
+  const account = await User.findById(created.user._id).select('+password');
+  assert.equal(account.isFirstLogin, true);
+  assert.ok(await account.matchPassword(temporary.password));
+  const previousExpiry = process.env.JWT_EXPIRE;
+  process.env.JWT_EXPIRE = '1h';
+  t.after(() => {
+    if (previousExpiry === undefined) delete process.env.JWT_EXPIRE;
+    else process.env.JWT_EXPIRE = previousExpiry;
+  });
+  const auth = (path, token, body) => fetch('http://127.0.0.1:' + server.address().port + '/api/auth/' + path, {
+    method: body ? 'POST' : 'GET', headers: { Cookie: 'token=' + token, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  assert.equal((await auth('profile', jwt.sign({ id: account.id }, process.env.JWT_SECRET))).status, 401);
+  const login = await auth('login', '', { phoneNumber: account.phoneNumber, ...temporary });
+  assert.equal((await login.json()).user.isFirstLogin, true);
+  const token = login.headers.get('set-cookie').split(';')[0].slice(6);
+  assert.equal((await auth('profile', token)).status, 403);
+  const changed = await auth('change-password', token, { currentPassword: temporary.password, newPassword: 'new-private-123' });
+  assert.equal((await changed.json()).user.isFirstLogin, false);
+  assert.equal((await auth('profile', token)).status, 401);
+  assert.equal((await auth('profile', changed.headers.get('set-cookie').split(';')[0].slice(6))).status, 200);
+  const changedOwner = await request('superuser', 'PUT', editPath, 200, { roles: ['employee'] });
+  await request('admin', 'POST', reset, 403, temporary);
+  await request('superuser', 'POST', reset, 200, temporary);
+  assert.deepEqual(changedOwner.user.roles, ['employee']);
+  const charged = await Contract.create({ user: user._id, contractNumber: 804, area: 50 });
+  const charge = await mongoose.model('Service').findOne({ code: 'charge' });
+  await mongoose.model('Bill').create({ contractor: user._id, issuedBy: users.admin, status: 'issued',
+    issuedOn: tehranToday(), dueOn: tehranToday(),
+    lines: [{ service: charge._id, sourceId: charged._id, quantity: 50, rate: 100, amount: 5000 }] });
+  assert.match((await removeContract(804, 409)).message, /قبض/);
 });

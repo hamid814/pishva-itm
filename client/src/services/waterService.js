@@ -4,6 +4,7 @@ const base = '/water/subscriptions';
 const get = (url, signal) => api(url, { signal, cache: 'no-store' });
 
 export default {
+  deleteSubscription: (id, updatedAt) => api(base + '/' + id, { method: 'DELETE', body: { updatedAt } }),
   billingOptions: (id, signal) => get(base + '/' + id + '/bills', signal),
   previewBill: (id, body) => api(base + '/' + id + '/bills/preview', { method: 'POST', body }),
   issueBill: (id, body) => api(base + '/' + id + '/bills', { method: 'POST', body }),

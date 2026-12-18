@@ -13,6 +13,15 @@ const publicUser = (user, roles, catalog) => ({
   isFirstLogin: user.isFirstLogin,
 });
 
+export function getMyProfile(req, res) {
+  const { name, otherNames, naturalOrLegal, nationalId, phoneNumber, contactInfo } = req.user;
+  res.set('Cache-Control', 'no-store').json({
+    name, otherNames, naturalOrLegal, nationalId, phoneNumber,
+    roles: req.actorRoles.filter(role => role.isActive).map(role => role.name),
+    contacts: (contactInfo ?? []).map(({ name, position, phoneNumber }) => ({ name, position, phoneNumber })),
+  });
+}
+
 // Login
 export const login = async (req, res) => {
   try {
@@ -49,14 +58,7 @@ export const login = async (req, res) => {
 
     const catalog = await Role.catalog();
     const roles = assignedRoles(user, catalog);
-    const token = user.getSignedJwtToken();
-
-    res.cookie('token', token, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      maxAge: 7 * 24 * 60 * 60 * 1000,
-    });
+    setSession(res, user);
 
     return res.status(200).json({
       message: 'ورود موفقیت‌آمیز بود.',
@@ -69,6 +71,15 @@ export const login = async (req, res) => {
     });
   }
 };
+
+function setSession(res, user) {
+  res.cookie('token', user.getSignedJwtToken(), {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    maxAge: 7 * 24 * 60 * 60 * 1000,
+  });
+}
 
 // Logout
 export const logout = (req, res) => {
@@ -123,9 +134,12 @@ export const changePassword = async (req, res) => {
         .json({ message: 'رمز جدید باید با رمز فعلی متفاوت باشد.' });
     }
 
+    user.$where = { password: user.password };
     user.password = newPassword;
+    user.sessionVersion += 1;
     user.isFirstLogin = false;
     await user.save();
+    setSession(res, user);
     return res.json({ ok: true, user: publicUser(user, req.actorRoles, req.roleCatalog) });
   } catch {
     return res.status(500).json({ message: 'ذخیره رمز جدید انجام نشد.' });

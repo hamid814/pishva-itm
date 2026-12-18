@@ -3,6 +3,8 @@ import { defaultRoles, hasPermission, permissions, waterAndBillPermissions } fro
 
 export async function addWaterPermissions() {
   const allowed = new Set(Object.values(waterAndBillPermissions));
+  await Role.updateMany({ code: { $ne: 'superuser' }, permissions: permissions.deleteSubscriptions },
+    { $pull: { permissions: permissions.deleteSubscriptions } });
   for (const role of defaultRoles) {
     const grants = role.permissions.filter(permission => allowed.has(permission));
     if (!grants.length) continue;

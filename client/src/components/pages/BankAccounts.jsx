@@ -44,6 +44,7 @@ export default function BankAccounts() {
         <label>عنوان حساب<Input name="title" defaultValue={editing.title} maxLength={100} required /></label>
         <label>نام بانک<Input name="bank" defaultValue={editing.bank} maxLength={80} required /></label>
         <label>شماره حساب<Input dir="ltr" inputMode="numeric" name="accountNumber" defaultValue={editing.accountNumber} required /></label>
+        <label>شماره کارت (اختیاری)<Input dir="ltr" inputMode="numeric" name="cardNumber" placeholder="0000 0000 0000 0000" defaultValue={editing.cardNumber} /></label>
         <label>شماره شبا (اختیاری)<Input dir="ltr" name="iban" placeholder="IR…" defaultValue={editing.iban} /></label>
         <label className="flex items-center gap-2"><input type="checkbox" name="isActive" defaultChecked={editing.isActive} />حساب فعال</label>
         <div className="flex justify-end gap-2">
@@ -59,6 +60,7 @@ export default function BankAccounts() {
       <div className="min-w-0 space-y-1 break-words">
         <h3 className="font-bold">{account.title} · {account.bank}</h3>
         <p>شماره حساب <bdi dir="ltr">{account.accountNumber}</bdi></p>
+        {account.cardNumber && <p>شماره کارت <bdi dir="ltr">{account.cardNumber.match(/.{4}/g).join(' ')}</bdi></p>}
         {account.iban && <p>شبا <bdi dir="ltr">{account.iban}</bdi></p>}
       </div>
       <div className="flex items-center gap-3">

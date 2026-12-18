@@ -1,6 +1,7 @@
 import { openBills } from './allocationController.js';
 import { available } from '../utils/paymentAllocation.js';
 import Payment from '../models/Payment.js';
+import { canReadCompanyAccounts } from '../rbac.js';
 import User from '../models/User.js';
 import BankAccount from '../models/BankAccount.js';
 import Bill from '../models/Bill.js';
@@ -61,8 +62,9 @@ export async function paymentAccess(req, res, next) {
 }
 
 export async function paymentOptions(req, res) {
+  const canSelectAccount = canReadCompanyAccounts(req);
   const [accounts, payments, bills, credits, incoming] = await Promise.all([
-    BankAccount.find({ isActive: true }).select('title bank accountNumber').sort({ title: 1 }).lean(),
+    canSelectAccount ? BankAccount.find({ isActive: true }).select('title bank accountNumber').sort({ title: 1 }).lean() : [],
     Payment.find({ bill: req.bill._id }).sort({ createdAt: -1 }).populate('createdBy approval.by cancellation.by', 'name').lean(),
     openBills(req.bill.contractor),
     Payment.find({ contractor: req.bill.contractor, status: 'approved', operation: null }).select('amount allocations cheques').lean(),
@@ -73,10 +75,11 @@ export async function paymentOptions(req, res) {
     rows: p.allocations.filter(row => row.bill.equals(req.bill._id)) }));
   res.set('Cache-Control', 'no-store').json({ accounts, bills, transfers, credit: credits.reduce((sum, p) => sum + available(p), 0),
     payments: payments.map(p => ({ ...p, available: p.status === 'approved' && !p.operation ? available(p) : 0 })), canApprove: manager(req),
-    canCancel: role(req, 'superuser') });
+    canSelectAccount, canCancel: role(req, 'superuser') });
 }
 
 export async function createPayment(req, res) {
+  if (!canReadCompanyAccounts(req)) return fail(res, 'اجازه انتخاب حساب شرکت را ندارید.', 403);
   const input = req.body ?? {};
   const bill = req.bill;
   if (!isId(input.account) || !Array.isArray(input.cheques ?? []) ||

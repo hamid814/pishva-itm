@@ -1,8 +1,9 @@
-import { getSettings, saveSettings, superuserOnly } from '../controllers/systemSettingsController.js';
-import { listAccounts, saveAccount } from '../controllers/bankAccountController.js';
+import { getSettings, saveSettings, saveCompany, superuserOnly } from '../controllers/systemSettingsController.js';
+import { listAccounts, listCompanyAccounts, saveAccount } from '../controllers/bankAccountController.js';
 import { paymentAccess, paymentOptions, createPayment, reviewPayment, listPayments } from '../controllers/paymentController.js';
 import { allocatePayment } from '../controllers/allocationController.js';
-import { contractorOnly, reviewerOnly, ownBill, myReceipts, inbox, photo, reviewReceipt } from '../controllers/receiptController.js';
+import { contractorOnly, reviewerOnly, ownBill, myReceipts, myBillDetails, inbox, photo, reviewReceipt } from '../controllers/receiptController.js';
+import { myContractorFile } from '../controllers/contractorFile.js';
 import { chequeAccess, listCheques, resolveCheque } from '../controllers/chequeController.js';
 import { consumptionReport } from '../controllers/consumptionReportController.js';
 import { readingReport } from '../controllers/readingReportController.js';
@@ -23,9 +24,9 @@ import { billingOptions, previewBill, issueBill } from '../controllers/waterBill
 import { listBills, billDetails, cancelBill } from '../controllers/billController.js';
 import { getRules, saveRules, previewSmart, issueSmart } from '../controllers/smartBillController.js';
 import { listStreets, saveStreet, streetAccess } from '../controllers/streetController.js';
-import { checkContractNumber, listContracts, updateContract } from '../controllers/contractController.js';
+import { checkContractNumber, listContracts, updateContract, deleteContract } from '../controllers/contractController.js';
 import {
-  addEvents, addConnection, getSubscription, listSubscriptions, saveSubscription,
+  addEvents, addConnection, getSubscription, listSubscriptions, saveSubscription, deleteSubscription,
   getReadingOrder, saveReadingOrder,
 } from '../controllers/waterSubscriptionController.js';
 
@@ -44,18 +45,22 @@ router.use('/users', userRoutes);
 router.get('/roles', protect, requirePasswordChanged, superuserOnly, listRoles);
 router.post('/roles', protect, requirePasswordChanged, superuserOnly, saveRole);
 router.put('/roles/:id', protect, requirePasswordChanged, superuserOnly, saveRole);
+router.get('/bank-accounts/company', protect, requirePasswordChanged, authorize(p.readCompanyAccounts), listCompanyAccounts);
 router.get('/bank-accounts', protect, requirePasswordChanged, superuserOnly, listAccounts);
 router.post('/bank-accounts', protect, requirePasswordChanged, superuserOnly, saveAccount);
 router.put('/bank-accounts/:id', protect, requirePasswordChanged, superuserOnly, saveAccount);
 router.get('/system-settings', protect, requirePasswordChanged, superuserOnly, getSettings);
 router.put('/system-settings', protect, requirePasswordChanged, superuserOnly, saveSettings);
+router.put('/system-settings/company', protect, requirePasswordChanged, superuserOnly, saveCompany);
 router.get('/bills', protect, requirePasswordChanged, authorize(p.readBills), listBills);
 router.get('/water/smart-bills/rules', protect, requirePasswordChanged, authorize(p.autoCreateBills), getRules);
 router.put('/water/smart-bills/rules', protect, requirePasswordChanged, superuserOnly, saveRules);
 router.post('/water/smart-bills/preview', protect, requirePasswordChanged, authorize(p.autoCreateBills), previewSmart);
 router.post('/water/smart-bills/issue', protect, requirePasswordChanged, authorize(p.autoCreateBills), issueSmart);
 const receiptGuards = [protect, requirePasswordChanged];
+router.get('/contractors/me/file', protect, requirePasswordChanged, contractorOnly, myContractorFile);
 router.get('/receipts/mine', ...receiptGuards, contractorOnly, myReceipts);
+router.get('/receipts/bills/:id', ...receiptGuards, contractorOnly, myBillDetails);
 router.post('/receipts/bills/:id', ...receiptGuards, contractorOnly, ownBill, readingPhoto, createPayment);
 router.get('/receipts/inbox', ...receiptGuards, reviewerOnly, inbox);
 router.post('/receipts/:id/review', ...receiptGuards, reviewerOnly, reviewReceipt);
@@ -86,6 +91,7 @@ subscriptions.post('/', authorize(p.createSubscriptions), saveSubscription);
 subscriptions.post('/:id/events', authorize(p.createWaterEvents), addEvents);
 subscriptions.post('/:id/connection-history', authorize(p.updateWaterConnection), addConnection);
 subscriptions.put('/:id', authorize(p.updateSubscriptions), saveSubscription);
+subscriptions.delete('/:id', authorize(p.deleteSubscriptions), deleteSubscription);
 router.use('/water/subscriptions', protect, requirePasswordChanged, subscriptions);
 router.get('/water/tariffs', protect, requirePasswordChanged, authorize(p.readWaterTariffs), listTariffs);
 router.post('/water/tariffs', protect, requirePasswordChanged, authorize(p.manageWaterTariffs), createTariff);
@@ -101,6 +107,7 @@ router.get('/streets', listStreets);
 router.post('/streets', saveStreet);
 router.put('/streets/:id', saveStreet);
 router.get('/contracts', protect, requirePasswordChanged, authorize(p.readUsers), listContracts);
+router.delete('/contracts/:number', protect, requirePasswordChanged, authorize(p.deleteContracts), deleteContract);
 router.get('/contracts/:number/availability', protect, requirePasswordChanged,
   authorize(p.createUsers, p.createContractors), checkContractNumber);
 router.put('/contracts/:number', protect, requirePasswordChanged,

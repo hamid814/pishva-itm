@@ -1,0 +1,32 @@
+.contractor-print { display: none; }
+
+@page contractor { size: A4 portrait; margin: 12mm; }
+@page contractor-wide { size: A4 landscape; margin: 10mm; }
+
+@media print {
+  body:has(> .contractor-print) > :not(.contractor-print) { display: none !important; }
+  html:has(.contractor-print), body:has(> .contractor-print) {
+    height: auto;
+    overflow: visible;
+    background: white;
+  }
+  .contractor-print {
+    display: block;
+    page: contractor;
+    color: black;
+    font-size: 10pt;
+    line-height: 1.65;
+  }
+  .contractor-print.wide { page: contractor-wide; }
+  .contractor-print h1 { font-size: 15pt; font-weight: bold; }
+  .contractor-print table { width: 100%; margin-top: 4mm; border-collapse: collapse; }
+  .contractor-print thead { display: table-header-group; background: white; }
+  .contractor-print tr { break-inside: avoid; }
+  .contractor-print :is(th, td) {
+    padding: 1.5mm;
+    border: 1px solid #888;
+    text-align: right;
+    overflow-wrap: anywhere;
+  }
+  .contractor-print.wide table { font-size: 9pt; }
+}

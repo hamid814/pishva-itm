@@ -8,6 +8,10 @@ import { Input } from '@/components/ui/input';
 import { useRequest } from './water/water';
 
 const load = (_, signal) => api('/system-settings', { signal, cache: 'no-store' });
+const companyFields = {
+  name: 'نام شرکت', nationalId: 'شناسه ملی', registrationNumber: 'شماره ثبت',
+  economicCode: 'کد اقتصادی', phone: 'تلفن', postalCode: 'کد پستی', address: 'نشانی',
+};
 const fields = {
   alertPercent: 'درصد هشدار افزایش و کاهش مصرف (۱ تا ۱۰۰)',
   minReadings: 'حداقل قرائت برای میانگین (۲ تا ۱۰۰۰)',
@@ -32,14 +36,14 @@ function Editor() {
   const [busy, setBusy] = useState(false);
   if (error) return <p role="alert">{error}<Button onClick={reload}>تلاش مجدد</Button></p>;
   if (!data) return <p>در حال دریافت تنظیمات…</p>;
-  async function save(e, smart) {
+  async function save(e, path) {
     e.preventDefault();
     const body = Object.fromEntries(new FormData(e.currentTarget));
-    if (!smart) body.managerApproval = body.managerApproval === 'on';
+    if (path === '/system-settings') body.managerApproval = body.managerApproval === 'on';
     setBusy(true);
     setNotice('');
     try {
-      await api(smart ? '/water/smart-bills/rules' : '/system-settings', { method: 'PUT', body });
+      await api(path, { method: 'PUT', body });
       setNotice('تغییرات ذخیره شد.');
       setUpdated(await load());
     } catch (err) { setNotice(err.message); }
@@ -48,7 +52,21 @@ function Editor() {
   return <main dir="rtl" className="max-w-4xl space-y-4 text-sm">
     <h1 className="text-xl font-bold">تنظیمات سیستم</h1>
     {notice && <p role="status">{notice}</p>}
-    {[false, true].map(smart => <form key={String(smart)} onSubmit={e => save(e, smart)}>
+    <form onSubmit={e => save(e, '/system-settings/company')}>
+      <fieldset disabled={busy} className="space-y-4 rounded-xl border bg-card p-4">
+        <h2 className="font-bold">اطلاعات شرکت برای سربرگ چاپ قبض</h2>
+        <div className="grid gap-4 sm:grid-cols-2">
+          {Object.entries(companyFields).map(([key, title]) =>
+            <label key={key} className={key === 'address' ? 'sm:col-span-2' : ''}>
+              {title}{key === 'name' && ' (الزامی)'}
+              <Input className="mt-2" name={key} required={key === 'name'}
+                dir={['name', 'address'].includes(key) ? 'rtl' : 'ltr'} defaultValue={data.company?.[key] ?? ''} />
+            </label>)}
+        </div>
+        <Button type="submit">ذخیره اطلاعات شرکت</Button>
+      </fieldset>
+    </form>
+    {[false, true].map(smart => <form key={String(smart)} onSubmit={e => save(e, smart ? '/water/smart-bills/rules' : '/system-settings')}>
       <fieldset disabled={busy} className="space-y-4 rounded-xl border bg-card p-4">
         <h2 className="font-bold">{smart ? 'صدور هوشمند آب' : 'مصرف آب، قبوض و پرداخت'}</h2>
         <div className="grid gap-4 sm:grid-cols-2">
@@ -71,8 +89,8 @@ function Editor() {
       {!data.history.length && <p>هنوز تغییری ثبت نشده است.</p>}
       {data.history.map((item, i) => <article key={i} className="mt-3 border-t pt-3 leading-7">
         <strong>{item.by?.name ?? 'کاربر حذف‌شده'} · {new Date(item.at).toLocaleString('fa-IR', { timeZone: 'Asia/Tehran' })}</strong>
-        <p>{Object.entries(item.rules ?? item.preferences).map(([key, value]) =>
-          (rules[key] ?? fields[key] ?? 'تأیید مدیر') + ' ‌' +
+        <p>{Object.entries(item.company ?? item.rules ?? item.preferences).filter(([, value]) => value !== '').map(([key, value]) =>
+          (companyFields[key] ?? rules[key] ?? fields[key] ?? 'تأیید مدیر') + ' ‌' +
           (typeof value === 'boolean' ? (value ? 'فعال' : 'غیرفعال') : value?.toLocaleString('fa-IR') ?? 'تعیین نشده')
         ).join(' · ')}</p>
       </article>)}

@@ -100,7 +100,7 @@ export default function Cheques() {
               <Button variant="destructive" type="submit">تأیید نهایی برگشت</Button>
               <Button type="button" variant="ghost" onClick={() => setSelected('')}>انصراف</Button>
             </form> : <div className="flex gap-2">
-              <Button onClick={() => setSelected('clear-' + c._id)}>ثبت وصول</Button>
+              {data.canSelectAccount && <Button onClick={() => setSelected('clear-' + c._id)}>ثبت وصول</Button>}
               <Button variant="outline" onClick={() => setSelected(c._id)}>برگشت چک</Button>
             </div>)}
       </article>)}

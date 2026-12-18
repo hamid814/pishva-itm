@@ -2,6 +2,7 @@ export const waterAndBillPermissions = Object.freeze({
   readSubscriptions: 'water.subscriptions.read',
   createSubscriptions: 'water.subscriptions.create',
   updateSubscriptions: 'water.subscriptions.update',
+  deleteSubscriptions: 'water.subscriptions.delete',
   createWaterEvents: 'water.subscriptions.events.create',
   updateWaterConnection: 'water.subscriptions.connection.update',
   readReadings: 'water.readings.read',
@@ -22,11 +23,13 @@ export const waterAndBillPermissions = Object.freeze({
 
 export const permissions = Object.freeze({
   ...waterAndBillPermissions,
+  readCompanyAccounts: 'companyAccounts.read',
   readUsers: 'users.read',
   createUsers: 'users.create',
   updateUsers: 'users.update',
   createContractors: 'contractors.create',
   updateContractors: 'contractors.update',
+  deleteContracts: 'contracts.delete',
 });
 
 const waterView = [permissions.readSubscriptions, permissions.readReadings];
@@ -59,7 +62,7 @@ export const defaultRoles = [
       permissions.cancelBills,
     ],
   },
-  { code: 'contractor', name: 'طرف قرارداد', permissions: [] },
+  { code: 'contractor', name: 'طرف قرارداد', permissions: [permissions.readCompanyAccounts] },
   { code: 'boardmember', name: 'عضو هیئت مدیره', permissions: [...waterReports] },
   { code: 'security', name: 'حراست', permissions: [] },
   { code: 'employee', name: 'کارمند', permissions: [] },
@@ -86,3 +89,5 @@ export function hasPermission(roles, permission) {
     )
   );
 }
+
+export const canReadCompanyAccounts = req => hasPermission(req.actorRoles, permissions.readCompanyAccounts);

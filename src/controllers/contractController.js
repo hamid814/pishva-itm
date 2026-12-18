@@ -1,11 +1,14 @@
 import mongoose from 'mongoose';
-import Contract, { parseArea, parseContractNumber } from '../models/Contract.js';
+import Contract, { contractFields, DeletedContract, parseArea, parseContractNumber } from '../models/Contract.js';
+import WaterSubscription from '../models/WaterSubscription.js';
+import Bill from '../models/Bill.js';
+import { hasPermission, permissions } from '../rbac.js';
 import User from '../models/User.js';
 import { canManage } from '../utils/userRoles.js';
 import { normalizeDigits } from '../utils/normalize.js';
 
 const editable = ['area', 'address', 'plateNumber', 'businessType', 'contractStartDate'];
-const fields = Object.fromEntries(['contractNumber', 'street', ...editable].map(key => [key, 1]));
+const fields = Object.fromEntries(['contractNumber', 'street', 'updatedAt', ...editable].map(key => [key, 1]));
 const ownerFields = { naturalOrLegal: 1, isActive: 1, name: 1, role: 1, roles: 1, phoneNumber: 1, nationalId: 1 };
 
 export async function checkContractNumber(req, res) {
@@ -105,10 +108,59 @@ export async function listContracts(req, res) {
     const canEdit = canManage(req.actorRoles, owner, req.roleCatalog, 'update');
     return {
       ...contract, owner: { id: owner._id, name: owner.name }, canEdit,
+      canDelete: canEdit && hasPermission(req.actorRoles, permissions.deleteContracts),
       canAdd: !embedded && canEdit && canManage(req.actorRoles, owner, req.roleCatalog, 'create'),
     };
   });
   res.json({ contracts, pagination: { page, total, totalPages: Math.ceil(total / limit) } });
+}
+
+export async function deleteContract(req, res) {
+  const contractNumber = parseContractNumber(req.params.number);
+  const { id, updatedAt } = req.body ?? {};
+  if (!contractNumber || typeof id !== 'string' || !mongoose.isObjectIdOrHexString(id)) {
+    return res.status(400).json({ message: 'مشخصات قرارداد معتبر نیست.' });
+  }
+  const _id = new mongoose.Types.ObjectId(id);
+  const stored = await Contract.findOne({ _id, contractNumber }).lean();
+  const legacy = stored ? null : await User.collection.findOne({ _id, contractNumber },
+    { projection: { ...Object.fromEntries(Object.keys(contractFields).map(k => [k, 1])), updatedAt: 1 } });
+  const row = stored ?? legacy;
+  if (!row) return res.status(404).json({ message: 'قرارداد پیدا نشد.' });
+  const owner = await User.findById(stored?.user ?? _id).lean();
+  if (!owner || !canManage(req.actorRoles, owner, req.roleCatalog, 'update')) {
+    return res.status(403).json({ message: 'اجازه حذف قرارداد این کاربر را ندارید.' });
+  }
+  const conflict = message => res.status(409).json({ message });
+  const stale = () => conflict('قرارداد تغییر کرده است. فهرست را به‌روز کنید.');
+  if (updatedAt !== row.updatedAt?.toISOString()) return stale();
+  if (row.calculatedChargeDebt || row.calculatedWaterBillDebt || row.waterBranchSize ||
+      row.latestWaterReading != null || row.latestWaterReadingAt || row.latestWaterCounterState ||
+      row.temporaryExitPermit || row.hasExitPermit === false) {
+    return conflict('قرارداد دارای سابقه آب، بدهی یا محدودیت خروج قابل حذف نیست.');
+  }
+  if (await WaterSubscription.exists({ contracts: _id })) {
+    return conflict('ابتدا وضعیت انشعاب آب متصل به قرارداد را بررسی کنید.');
+  }
+  if (await Bill.exists({ $or: [{ 'lines.contracts': _id }, { 'lines.sourceId': _id }] })) {
+    return conflict('قرارداد دارای سابقه قبض قابل حذف نیست.');
+  }
+  const archive = await DeletedContract.create({ contract: { ...row, user: owner._id },
+    embedded: !!legacy, deletedBy: req.user._id });
+  const filter = { _id, contractNumber, updatedAt: row.updatedAt ?? null };
+  const removed = stored
+    ? (await Contract.deleteOne({ ...filter, user: owner._id, __v: stored.__v })).deletedCount
+    : (await User.collection.updateOne(filter, {
+      $unset: Object.fromEntries(Object.keys(contractFields).map(k => [k, ''])),
+      $set: { updatedAt: new Date() }, $inc: { __v: 1 },
+    })).modifiedCount;
+  if (!removed) {
+    await DeletedContract.deleteOne({ _id: archive._id });
+    return stale();
+  }
+  const remaining = await Contract.exists({ user: owner._id }) ||
+    await User.collection.findOne({ _id: owner._id, contractNumber: { $type: 'number' } }, { projection: { _id: 1 } });
+  res.json({ contractNumber, last: !remaining });
 }
 
 export async function updateContract(req, res) {

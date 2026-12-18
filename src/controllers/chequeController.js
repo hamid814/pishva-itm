@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import moment from 'moment-jalaali';
 import BankAccount from '../models/BankAccount.js';
+import { canReadCompanyAccounts } from '../rbac.js';
 import { normalizeDigits } from '../utils/normalize.js';
 import Payment from '../models/Payment.js';
 import SystemSettings from '../models/SystemSettings.js';
@@ -28,13 +29,17 @@ export async function listCheques(req, res) {
     bill: p.bill?.number, bank: p.destination.bank, credit: available(p),
     busy: !!p.operation, resume: c._id.equals(p.operation?.chequeId),
   }))).sort((a, b) => a.dueOn.localeCompare(b.dueOn));
-  const accounts = await BankAccount.find({ isActive: true }).select('title bank accountNumber').sort({ title: 1 }).lean();
-  res.set('Cache-Control', 'no-store').json({ accounts, today, until, chequeDays, cheques });
+  const canSelectAccount = canReadCompanyAccounts(req);
+  const accounts = canSelectAccount ? await BankAccount.find({ isActive: true }).select('title bank accountNumber').sort({ title: 1 }).lean() : [];
+  res.set('Cache-Control', 'no-store').json({ accounts, canSelectAccount, today, until, chequeDays, cheques });
 }
 
 export async function resolveCheque(req, res) {
   const { id, chequeId } = req.params;
   const { action, version, reason } = req.body ?? {};
+  if (action === 'clear' && !canReadCompanyAccounts(req)) {
+    return res.status(403).json({ message: 'اجازه انتخاب حساب شرکت را ندارید.' });
+  }
   if (!isId(id) || !isId(chequeId) || !['clear', 'return', 'resume'].includes(action) ||
       !Number.isSafeInteger(version) || (action === 'return' &&
         (typeof reason !== 'string' || !reason.trim() || reason.length > 1000))) {

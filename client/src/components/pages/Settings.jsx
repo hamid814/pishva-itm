@@ -1,6 +1,8 @@
 import { useState } from 'react';
+import { useSearch } from 'wouter';
 import {
   Palette,
+  UserRound,
   Landmark,
   SlidersHorizontal,
   MapPin,
@@ -12,21 +14,28 @@ import {
 
 import { useStore } from '@/store/store';
 import BankAccounts from './BankAccounts';
+import CompanyAccounts from './CompanyAccounts';
+import MyProfile from './MyProfile';
 import StreetSettings from './StreetSettings';
 import SystemSettings from './SystemSettings';
 import { isSuperuser } from '@/lib/isSuperuser';
 
 const sections = [
   { id: 'appearance', title: 'ظاهر سامانه', icon: Palette },
+  { id: 'profile', title: 'اطلاعات کاربری من', icon: UserRound },
+  { id: 'company', title: 'حساب‌های شرکت', icon: Landmark },
   { id: 'streets', title: 'خیابان‌ها', icon: MapPin, restricted: true },
   { id: 'accounts', title: 'حساب‌های بانکی', icon: Landmark, restricted: true },
   { id: 'system', title: 'تنظیمات سیستم', icon: SlidersHorizontal, restricted: true },
 ];
 
 export default function SettingsPage() {
-  const [activeSection, setActiveSection] = useState('appearance');
+  const search = useSearch();
   const theme = useStore((state) => state.theme);
   const canManage = useStore(({ user }) => isSuperuser(user));
+  const canReadCompanyAccounts = useStore(({ user }) => user?.permissions?.includes('companyAccounts.read'));
+  const [activeSection, setActiveSection] = useState(
+    canReadCompanyAccounts && new URLSearchParams(search).get('section') === 'company' ? 'company' : 'appearance');
   const setTheme = useStore((state) => state.setTheme);
 
   return (
@@ -45,6 +54,7 @@ export default function SettingsPage() {
           <div className="rounded-2xl border bg-card p-3 space-y-1">
             {sections.map((section) => {
               if (section.restricted && !canManage) return null;
+              if (section.id === 'company' && !canReadCompanyAccounts) return null;
               const Icon = section.icon;
               const active = activeSection === section.id;
 
@@ -69,6 +79,8 @@ export default function SettingsPage() {
 
         {/* Content */}
         <div className="lg:col-span-3 rounded-2xl border bg-card p-5 md:p-7">
+          {activeSection === 'profile' && <MyProfile />}
+          {activeSection === 'company' && canReadCompanyAccounts && <CompanyAccounts />}
           {activeSection === 'appearance' && (
             <>
               <div className="mb-6">

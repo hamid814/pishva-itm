@@ -8,6 +8,11 @@ import Street from './models/Street.js';
 import Contract from './models/Contract.js';
 import WaterSubscription from './models/WaterSubscription.js';
 import WaterReading from './models/WaterReading.js';
+import WaterTariff from './models/WaterTariff.js';
+import SystemSettings from './models/SystemSettings.js';
+import { seedServices } from './seedServices.js';
+import { waterCost } from './utils/waterCost.js';
+import { parseDate, tehranToday } from './utils/subscriptionFields.js';
 import { defaultRoles } from './rbac.js';
 import { createAccount } from './utils/contracts.js';
 import { seedNationalId } from './utils/seedNationalId.js';
@@ -42,10 +47,14 @@ async function account(id, index, name, role, contracts) {
   }
 }
 
-export async function seedWaterRoutes() {
+async function ensureRoles() {
   for (const code of ['contractor', 'meterreader', 'admin']) {
     if (!await Role.exists({ code })) await Role.create(defaultRoles.find(role => role.code === code));
   }
+}
+
+export async function seedWaterRoutes() {
+  await ensureRoles();
   for (const [i, name] of streetNames.entries()) {
     const _id = key('street', i);
     if (!await Street.exists({ _id })) await Street.create({ _id, name: name + ' (نمونه آب)', readingOrder: 101 + i });
@@ -170,7 +179,85 @@ export async function seedWaterReadings() {
   }
 }
 
+async function seedBillingReadings() {
+  const { minDays = 0, minAmount = 0 } =
+    (await SystemSettings.findById('system').select('waterBilling').lean())?.waterBilling ?? {};
+  const end = tehranToday();
+  const last = parseDate(end);
+  const preferred = ago(Math.max(35, minDays + 1), last);
+  if (!Number.isFinite(preferred.getTime())) throw new Error('حداقل فاصله قرائت‌ها معتبر نیست.');
+  const tariffs = await WaterTariff.find().sort({ effectiveFrom: 1 }).lean();
+  const earliest = tariffs[0]?.effectiveFrom ?? '1400-01-01';
+  const first = preferred < parseDate(earliest) ? parseDate(earliest) : preferred;
+  const start = formatJalaliDate(first);
+  if (first > ago(Math.max(1, minDays), last)) {
+    throw new Error('فاصله اولین تعرفه تا امروز برای دو قرائت و صدور هوشمند کافی نیست.');
+  }
+  await ensureRoles();
+  await account(reader, 0, 'مأمور نمونه آب', 'meterreader');
+  await account(reviewer, 1, 'بازبین نمونه آب', 'admin');
+  await seedServices();
+  if (!tariffs.length) {
+    tariffs.push(await WaterTariff.create({ title: 'تعرفه نمونه آب', effectiveFrom: '1400-01-01',
+      waterRate: 285000, monthlyFixedFee: 2500000, vatRate: 10, createdBy: reviewer }));
+  }
+  let volume = 350;
+  while (waterCost(start, end, volume, tariffs).total < Math.max(1, minAmount)) {
+    volume *= 2;
+    if (volume > 1000000) throw new Error('با تعرفه فعلی رسیدن به حداقل مبلغ صدور هوشمند ممکن نیست.');
+  }
+
+  // Each run gets a separate street and contracts so even same-day reruns can be billed.
+  const { batch, street, name, base } = await availableBillingBatch();
+  await Street.create({ _id: street, name, readingOrder: 200 + batch });
+  for (let i = 0; i < 10; i++) {
+    const contractNumber = base + i;
+    const owner = key('billing-owner', contractNumber);
+    await account(owner, 10000 + contractNumber - 980001, name + ' ' + names[i], 'contractor', [{
+      contractNumber, street, plateNumber: String(i + 1), area: 500 + i * 50,
+      businessType: 'صنعتی', contractStartDate: '1400-01-01',
+    }]);
+    const contract = await Contract.findOne({ user: owner, contractNumber }).orFail();
+    const installed = ago(1, first);
+    const initial = 1000 + i * 100;
+    const rows = [first, last].map((readingDate, j) => ({
+      subscription: key('billing-branch', contractNumber), readingDate,
+      value: initial + j * (volume + i * 10), status: 'normal', createdBy: reader,
+    }));
+    rows[1].assessment = assessReading([rows[0]], rows[1]);
+    await WaterSubscription.create({
+      _id: rows[0].subscription, contracts: [contract._id], street, readingOrder: i + 1,
+      branchSize: 0.5, meterType: i < 5 ? 'smart' : 'normal', meterSerialNumber: 'DEMO-' + contractNumber,
+      meterInstallationDate: installed, hasShutoffValve: i < 5 ? true : null,
+      connectionHistory: [{ status: 'connected', date: installed, createdBy: reviewer }],
+      ...averages(rows), latestReading: rows[1].value, latestReadingAt: last,
+      latestMeterStatus: 'normal', latestMeterStatusAt: last,
+    });
+    await WaterReading.insertMany(rows);
+  }
+  console.log(name, '| قراردادها', base, 'تا', base + 9, '| دوره', start, 'تا', end);
+}
+
+async function availableBillingBatch() {
+  // Keep 980001 reserved for seedFinance, even if the finance seed runs later.
+  for (let batch = 1; ; batch++) {
+    const street = key('billing-street', batch);
+    const name = 'نمونه صدور قبض ' + batch;
+    if (await Street.exists({ $or: [{ _id: street }, { name }] })) continue;
+    const base = 990001 + (batch - 1) * 10;
+    const numbers = Array.from({ length: 10 }, (_, i) => base + i);
+    const filter = { contractNumber: { $in: numbers } };
+    const [existing, legacy, branch] = await Promise.all([
+      Contract.exists(filter),
+      User.collection.findOne(filter, { projection: { _id: 1 } }),
+      WaterSubscription.exists({ _id: { $in: numbers.map(n => key('billing-branch', n)) } }),
+    ]);
+    if (!existing && !legacy && !branch) return { batch, street, name, base };
+  }
+}
+
 export async function seedWater(stage = 'readings') {
+  if (stage === 'billing') return seedBillingReadings();
   const stages = { routes: seedWaterRoutes, subscriptions: seedWaterSubscriptions, readings: seedWaterReadings };
   if (!Object.hasOwn(stages, stage)) throw new Error('Unknown water seed stage');
   for (const [name, run] of Object.entries(stages)) {

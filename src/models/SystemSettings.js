@@ -10,8 +10,19 @@ const preferences = new mongoose.Schema({
   managerApproval: { type: Boolean, required: true },
   chequeDays: { ...threshold(), max: 365 },
 }, { _id: false });
+export const companyLimits = {
+  name: 150, nationalId: 20, registrationNumber: 30, economicCode: 30,
+  phone: 50, postalCode: 20, address: 300,
+};
+const company = new mongoose.Schema(Object.fromEntries(Object.entries(companyLimits)
+  .map(([key, maxlength]) => [key, { type: String, trim: true, maxlength }])), { _id: false });
 const schema = new mongoose.Schema({
   _id: { type: String, default: 'system' },
+  company,
+  companyHistory: [{
+    _id: false, company, at: { type: Date, required: true },
+    by: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+  }],
   preferences,
   preferenceHistory: [{
     _id: false, preferences, at: { type: Date, required: true },

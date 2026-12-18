@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
-import { useLocation, useSearch } from 'wouter';
+import { Link, useLocation, useSearch } from 'wouter';
 import { Droplets, Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { useStore } from '@/store/store';
+import { isSuperuser } from '@/lib/isSuperuser';
 import service from '@/services/waterService';
 import { types, statuses, connections, selectClass, fa, numbers, size, useRequest } from './water';
 import SubscriptionDialog from './SubscriptionDialog';
@@ -31,11 +33,15 @@ function NewSubscription() {
 export default function Subscriptions() {
   const permissions = useStore(state => state.user?.permissions ?? []);
   return permissions.includes('water.subscriptions.read')
-    ? <List can={action => permissions.includes('water.subscriptions.' + action)} />
+    ? <List files={permissions.includes('users.read')} can={action => permissions.includes('water.subscriptions.' + action)} />
     : <p role="alert">اجازه مشاهده انشعاب‌ها را ندارید.</p>;
 }
 
-function List({ can }) {
+function List({ can, files }) {
+  const superuser = useStore(({ user }) => isSuperuser(user));
+  const [target, setTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
   const [, navigate] = useLocation();
   const action = new URLSearchParams(useSearch()).get('action');
   const [filters, setFilters] = useState({ page: 1 });
@@ -53,6 +59,19 @@ function List({ can }) {
   }, [action, streets.data, can, navigate]);
 
   const pagination = data?.pagination;
+  async function removeSubscription() {
+    setDeleting(true);
+    try {
+      await service.deleteSubscription(target._id, target.updatedAt);
+      setNotice('انشعاب قرارداد ' + numbers(target) + ' حذف شد.');
+      setTarget(null);
+      if (filters.page > 1 && data.subscriptions.length === 1) change('page', filters.page - 1);
+      else reload();
+    } catch (err) {
+      setDeleteError(err.message);
+      reload();
+    } finally { setDeleting(false); }
+  }
   const change = (key, value) => setFilters(prev => ({ ...prev, page: 1, [key]: value }));
   const filter = (key, label, options) => (
     <select aria-label={label} className={selectClass} value={filters[key] || ''}
@@ -102,7 +121,8 @@ function List({ can }) {
               <tbody className="divide-y">
                 {data.subscriptions.map(row => (
                   <tr key={row._id} className="hover:bg-muted/40">
-                    <td><button className="font-medium hover:underline" onClick={() => open(row)}>{row.owner?.name || 'بدون نام'}</button>
+                    <td>{files && row.owner ? <Link className="text-primary underline" href={`/users/${row.owner._id}/file`}>{row.owner.name}</Link>
+                      : <button className="font-medium hover:underline" onClick={() => open(row)}>{row.owner?.name || 'بدون نام'}</button>}
                       <div className="mt-1 text-xs text-muted-foreground">{numbers(row)}</div></td>
                     <td>{row.street?.name} · {fa(row.readingOrder)}</td>
                     <td>{size(row.branchSize)}</td>
@@ -112,7 +132,10 @@ function List({ can }) {
                       {connections[row.connectionStatus] || 'ثبت نشده'}</span></td>
                     <td>{fa(row.latestReading)}<div className="text-xs text-muted-foreground">
                       {row.latestReadingAt && new Date(row.latestReadingAt).toLocaleDateString('fa-IR')}</div></td>
-                    <td><Button variant="outline" size="sm" onClick={() => open(row)}>جزئیات</Button></td>
+                    <td><Button variant="outline" size="sm" onClick={() => open(row)}>جزئیات</Button>
+                      {superuser && can('delete') && <Button variant="ghost" size="sm" className="text-destructive"
+                        onClick={() => { setTarget(row); setDeleteError(''); setNotice(''); }}>حذف انشعاب</Button>}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -125,6 +148,19 @@ function List({ can }) {
             <Button variant="outline" disabled={filters.page >= pagination.totalPages} onClick={() => change('page', filters.page + 1)}>بعدی</Button>
           </footer>
         </section>}
+      {target && <Dialog open onOpenChange={open => { if (!open && !deleting) setTarget(null); }}>
+        <DialogContent dir="rtl">
+          <DialogHeader>
+            <DialogTitle>حذف انشعاب آب {target.owner?.name}</DialogTitle>
+            <DialogDescription>این انشعاب از همه قراردادهای زیر جدا می‌شود. قراردادها باقی می‌مانند.</DialogDescription>
+          </DialogHeader>
+          <p>شماره قراردادها · {numbers(target)}</p>
+          <p>خیابان {target.street?.name} · ترتیب بازدید {fa(target.readingOrder)}</p>
+          {deleteError ? <p role="alert" className="text-destructive">{deleteError}</p> :
+            <Button disabled={deleting} variant="destructive" onClick={removeSubscription}>تأیید حذف انشعاب</Button>}
+          <Button disabled={deleting} variant="outline" onClick={() => setTarget(null)}>{deleteError ? 'بستن' : 'انصراف'}</Button>
+        </DialogContent>
+      </Dialog>}
       {ordering && <ReadingOrderDialog streets={streets.data.streets} initial={filters.street}
         close={() => setOrdering(false)} saved={() => {
           setOrdering(false);

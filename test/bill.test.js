@@ -57,6 +57,7 @@ test('settlement credits original usage, fee and VAT exactly once', async t => {
       issuedOn: '1404-03-01', dueOn: '1404-03-02' });
     await bill.validate();
     await bill.validate();
+    assert.equal(bill.number, undefined);
     const net = (volume - 110) * 285000 + 2500000;
     assert.equal(bill.total, net + net / 10);
     assert.equal(bill.outstanding(), bill.total);
@@ -96,6 +97,7 @@ test('independent and combined bills preserve water totals and isolate payments'
     sourceId: contracts[0]._id, quantity: 100, rate: 10000, amount: 1000000 };
   const header = { issuedBy, contractor, issuedOn: '1404-01-01', dueOn: '1404-01-10', previousBalance: 9999 };
   const draft = await Bill.create({ ...header, lines: water });
+  assert.equal(draft.number, '1404-00001');
   assert.equal(draft.lines.length, 2);
   assert.equal(draft.lines[1].contracts.length, 2);
   assert.equal(draft.total, 34100000);
@@ -106,6 +108,7 @@ test('independent and combined bills preserve water totals and isolate payments'
   await assert.rejects(Bill.create({ ...header, lines: [] }));
   await assert.rejects(Bill.create({ ...header, lines: [charge], dueOn: '1403-01-01' }));
   const bill = await Bill.create({ ...header, lines: [...water, charge], status: 'issued' });
+  assert.equal(bill.number, '1404-00002');
   assert.equal(bill.total, 35100000);
   assert.equal(bill.isOverdue('1404-01-10'), false);
   assert.equal(bill.isOverdue('1404-01-11'), true);
@@ -123,9 +126,20 @@ test('independent and combined bills preserve water totals and isolate payments'
   saved.lines[0].amount++;
   await assert.rejects(saved.save());
   const separate = await Bill.create({ ...header, status: 'issued', lines: [charge] });
+  assert.equal(separate.number, '1404-00003');
   separate.status = 'cancelled';
   await assert.rejects(separate.save());
   separate.cancellation = { reason: 'اشتباه', at: new Date(), by: issuedBy };
   await separate.save();
   assert.equal(separate.outstanding(), 0);
+  const next = { ...header, issuedOn: '۱۴۰۵-۰۱-۰۱', dueOn: '1405-01-10', status: 'issued', lines: [charge] };
+  const batch = await Promise.all(Array.from({ length: 12 }, (_, i) =>
+    Bill.create({ ...next, issuance: i % 2 ? 'smart' : 'manual' })));
+  assert.deepEqual(batch.map(b => b.number).sort(),
+    batch.map((_, i) => '1405-' + String(i + 1).padStart(5, '0')));
+  const legacy = await Bill.create({ ...next, number: 'B-8F3A92C14D67E501' });
+  legacy.lines[0].paid = 1;
+  await legacy.save();
+  assert.equal((await Bill.findById(legacy._id)).number, 'B-8F3A92C14D67E501');
+  assert.equal((await Bill.create(next)).number, '1405-00013');
 });

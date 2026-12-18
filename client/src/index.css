@@ -3,6 +3,76 @@
 @import 'shadcn/tailwind.css';
 @import '@fontsource-variable/geist';
 
+@media print {
+  body:has(> .bill-print) > :not(.bill-print) {
+    display: none !important;
+  }
+  html:has(.bill-print), body:has(> .bill-print) {
+    overflow: visible !important;
+    height: auto !important;
+    background: white !important;
+  }
+  .bill-print, .bill-print * {
+    color: black !important;
+    background: transparent !important;
+    border-color: #bbb !important;
+  }
+  .bill-print .overflow-hidden {
+    overflow: visible;
+  }
+  .bill-print {
+    --spacing: 0.14rem;
+    --text-xs: 9pt;
+    --text-sm: 10pt;
+    --text-base: 11pt;
+    --text-lg: 12pt;
+    line-height: 1.45;
+  }
+  .bill-print dl,
+  .bill-print section > div.grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .bill-print dl > div {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 5pt;
+  }
+  .bill-print dt {
+    margin: 0;
+  }
+  .bill-print dd {
+    min-width: 0;
+    font-weight: 600;
+  }
+  /* Keep the service columns aligned even when the printable width is below md. */
+  .bill-print .divide-y > div,
+  .bill-print summary {
+    display: grid;
+    grid-template-columns: 2rem 1.6fr repeat(3, minmax(0, 1fr));
+    padding: 4pt 6pt;
+  }
+  .bill-print summary > span:first-child {
+    display: block;
+  }
+  .bill-print summary > span:nth-child(2) {
+    grid-column: auto;
+  }
+  .bill-print summary > span > span:first-child {
+    display: none;
+  }
+  .bill-print summary > .tabular-nums {
+    text-align: left;
+  }
+  .bill-print details > div {
+    padding: 4pt 6pt;
+  }
+  .bill-print h3,
+  .bill-print .divide-y > div {
+    break-after: avoid;
+  }
+}
+
 @font-face {
   font-family: 'Vazirmatn';
   src: url('./assets/fonts/Vazirmatn-Regular.woff2') format('woff2');

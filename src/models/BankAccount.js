@@ -7,6 +7,7 @@ const schema = new mongoose.Schema({
   title: { type: String, trim: true, required: true, maxlength: 100 },
   bank: { type: String, trim: true, required: true, maxlength: 80 },
   accountNumber: { type: String, required: true, set: compact, match: /^[0-9]{1,40}$/ },
+  cardNumber: { type: String, set: value => compact(value) || undefined, match: /^\d{16}$/ },
   iban: {
     type: String,
     set(value) {

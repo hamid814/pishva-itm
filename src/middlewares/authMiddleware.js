@@ -26,6 +26,10 @@ export const protect = async (req, res, next) => {
       });
     }
 
+    if ((decoded.version ?? 0) !== user.sessionVersion) {
+      return res.status(401).json({ ok: false, message: 'دوباره وارد حساب کاربری شوید.' });
+    }
+
     if (!user.isActive) {
       return res.status(403).json({
         ok: false,

@@ -3,13 +3,25 @@ import assert from 'node:assert/strict';
 import mongoose from 'mongoose';
 import Bill from '../src/models/Bill.js';
 import Payment from '../src/models/Payment.js';
-import { ownBill, photo, reviewerOnly, reviewReceipt } from '../src/controllers/receiptController.js';
+import { myBillDetails, ownBill, photo, reviewerOnly, reviewReceipt } from '../src/controllers/receiptController.js';
 
 const id = () => new mongoose.Types.ObjectId();
 const request = () => ({ user: { _id: id() }, actorRoles: [{ code: 'contractor', isActive: true }],
   params: { id: String(id()) }, body: { action: 'accept' } });
 const response = () => ({ status(code) { this.code = code; return this; }, sendStatus(code) { this.code = code; },
   json(body) { this.body = body; } });
+
+test('contractor bill details exclude drafts and other owners', async t => {
+  const req = request(), res = response();
+  t.mock.method(Bill, 'findOne', filter => {
+    assert.equal(filter.contractor, req.user._id);
+    assert.equal(filter._id, req.params.id);
+    assert.deepEqual(filter.status.$in, ['issued', 'partial', 'paid', 'cancelled']);
+    return { select() { return this; }, populate() { return this; }, lean: async () => null };
+  });
+  await myBillDetails(req, res);
+  assert.equal(res.code, 404);
+});
 
 test('contractor receipt and photo queries exclude other owners', async t => {
   const req = request(), res = response();

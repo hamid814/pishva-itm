@@ -6,7 +6,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { useRequest, selectClass } from './water/water';
-import { Payments as PaymentDetails, methods, states } from './BillPayments';
+import { Payments as PaymentDetails } from './BillPayments';
+import { methods, states } from './paymentLabels';
 
 const list = (params, signal) => api('/payments?' + new URLSearchParams(params), { signal, cache: 'no-store' });
 const fmt = n => n.toLocaleString('fa-IR');

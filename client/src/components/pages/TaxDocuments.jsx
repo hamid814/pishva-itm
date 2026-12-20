@@ -180,6 +180,7 @@ function NumberPreview({ url, id }) {
         setExample(data);
       })}>پیش‌نمایش شماره بدون مصرف سریال</Button>}
     </>}
+    {series?.last != null && <SalePreview key={series.path + ':' + id + ':' + series.last} path={series.path} id={id} />}
     {example && <div className="rounded-md bg-muted p-3">
       <p>نمونه بر اساس زمان فعلی · شماره رزرو نشده است</p>
       <code className="block break-all" dir="ltr">{example.taxid}</code>
@@ -187,4 +188,45 @@ function NumberPreview({ url, id }) {
     </div>}
     <p role="status">{busy ? 'در حال بررسی…' : message}</p>
   </fieldset>;
+}
+
+function SalePreview({ path, id }) {
+  const [result, setResult] = useState(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  async function submit(e) {
+    e.preventDefault();
+    const body = Object.fromEntries(new FormData(e.currentTarget));
+    body.setm = Number(body.setm);
+    setBusy(true);
+    setError('');
+    setResult(null);
+    try {
+      setResult(await api(path + '/sale-preview/' + id, { method: 'POST', body, cache: 'no-store' }));
+    } catch (err) { setError(err.message); }
+    finally { setBusy(false); }
+  }
+  return <details className="rounded-lg border p-3">
+    <summary className="cursor-pointer font-bold">پیش‌نمایش صورتحساب اصلی نوع اول · الگوی فروش</summary>
+    <p>این نمونه با زمان فعلی و پرداخت‌های تأییدشده همین قبض ساخته می‌شود. الگوی اختصاصی قبوض خدماتی نیست. اطلاعات این فرم ذخیره یا ارسال مالیاتی نمی‌شود.</p>
+    <form onSubmit={submit} onChange={() => { setResult(null); setError(''); }}>
+      <fieldset disabled={busy} className="grid gap-3 py-3 sm:grid-cols-2">
+        <label>شماره اقتصادی خریدار<Input name="tinb" maxLength={14} inputMode="numeric" dir="ltr" /></label>
+        <label>کد پستی شخص حقیقی بدون شماره اقتصادی<Input name="bpc" maxLength={10} inputMode="numeric" dir="ltr" /></label>
+        <label>روش تسویه
+          <select className="block w-full rounded-md border bg-background p-2" name="setm" required defaultValue="">
+            <option value="">انتخاب روش</option><option value="1">نقدی</option>
+            <option value="2">نسیه</option><option value="3">نقدی و نسیه</option>
+          </select>
+        </label>
+        <Button type="submit" className="self-end">{busy ? 'در حال تطبیق…' : 'ساخت پیش‌نمایش بدون ارسال'}</Button>
+      </fieldset>
+    </form>
+    {error && <p role="alert" className="text-destructive">{error}</p>}
+    {result && <div className="space-y-2">
+      <p>جمع {money(result.invoice.header.tbill)} ریال · {result.invoice.body.length} ردیف · {result.invoice.payments.length} پرداخت</p>
+      {result.warnings.map(w => <p role="alert" key={w}>{w}</p>)}
+      <pre dir="ltr" className="max-h-96 overflow-auto rounded-md bg-muted p-3 text-left text-xs">{JSON.stringify(result.invoice, null, 2)}</pre>
+    </div>}
+  </details>;
 }

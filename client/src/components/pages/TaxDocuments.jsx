@@ -224,6 +224,15 @@ function SalePreview({ path, id }) {
           <input type="checkbox" name="checkEnvelope" />
           آزمون امضا و رمزنگاری با کلیدهای موقت روی سرور نیما
         </label>
+        <label className="sm:col-span-2">شبیه‌سازی ارسال و استعلام با کلید موقت
+          <select name="simulation" defaultValue="" className="block w-full rounded-md border bg-background p-2">
+            <option value="">بدون شبیه‌سازی</option>
+            <option value="success">دریافت رسید و پذیرش</option>
+            <option value="pending">در انتظار بررسی</option>
+            <option value="reject">رد به دلیل خطای نمونه</option>
+            <option value="lost">قطع ارتباط و بازیابی با شناسه درخواست</option>
+          </select>
+        </label>
         <Button type="submit" className="self-end">{busy ? 'در حال تطبیق…' : 'ساخت پیش‌نمایش بدون ارسال'}</Button>
       </fieldset>
     </form>
@@ -235,8 +244,19 @@ function SalePreview({ path, id }) {
           ? 'امضا و بازیابی متن با کلیدهای آزمایشی موفق بود. سازمان مالیاتی این صورتحساب را بررسی نکرده است.'
           : 'آزمون محلی کامل نشد. دوباره تلاش کنید و دسترسی سرور به OpenSSL را بررسی کنید.'}
       </p>}
+      {result.envelopeCheck?.delivery && <SimulationReport data={result.envelopeCheck.delivery} />}
       {result.warnings.map(w => <p role="alert" key={w}>{w}</p>)}
       <pre dir="ltr" className="max-h-96 overflow-auto rounded-md bg-muted p-3 text-left text-xs">{JSON.stringify(result.invoice, null, 2)}</pre>
     </div>}
   </details>;
+}
+
+function SimulationReport({ data }) {
+  return <section className="rounded-lg border border-dashed p-3" role="status">
+    <strong>نتیجه شبیه‌سازی محلی · بدون ارسال به سازمان</strong>
+    <p>{data.receipt === 'pending' ? 'رسید آزمایشی دریافت شد.' : 'دریافت رسید تأیید نشد.'}
+      {' '}استعلام با {data.lookup === 'uid' ? 'شناسه درخواست' : 'شماره پیگیری'} انجام شد.</p>
+    <p>وضعیت آزمایشی · {statuses[data.status]} {data.errorCode && <bdi>{data.errorCode}</bdi>}</p>
+    <p>این نتیجه در سوابق واقعی ثبت نمی‌شود.</p>
+  </section>;
 }

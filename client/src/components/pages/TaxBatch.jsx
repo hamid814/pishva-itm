@@ -23,6 +23,10 @@ export default function TaxBatch({ selected, company, clear, setRunning }) {
         if (task.signal.aborted) break;
         const body = { setm:Number(values.get('method-'+_id)), tinb:values.get('tinb-'+_id),
           bpc:values.get('bpc-'+_id), checkEnvelope:true };
+        if (!body.tinb && !body.bpc) {
+          delete body.tinb;
+          delete body.bpc;
+        }
         let result;
         try {
           const data = await api('/tax-documents/'+company.companyId+'/numbers/'+company.memoryId+'/sale-preview/'+_id,
@@ -44,7 +48,7 @@ export default function TaxBatch({ selected, company, clear, setRunning }) {
   }
   return <form onSubmit={run} className="space-y-3 rounded-xl border bg-card p-4">
     <strong>{selected.length.toLocaleString('fa-IR')} سند برای آزمون محلی</strong>
-    <p className="text-xs leading-6 text-muted-foreground">فقط برای اسناد مبتنی بر قبض روش تسویه و مشخصات خریدار را وارد کنید. برای شخص حقیقی بدون شماره اقتصادی، کد پستی لازم است. این آزمون سریال مصرف نمی‌کند و نتیجه را در سوابق ارسال ثبت نمی‌کند.</p>
+    <p className="text-xs leading-6 text-muted-foreground">برای قبض‌ها روش تسویه را انتخاب کنید. اگر هر دو فیلد خریدار خالی باشند، اطلاعات ذخیره‌شده در پیش‌نویس استفاده می‌شود. برای شخص حقیقی بدون شماره اقتصادی، کد پستی لازم است. این آزمون سریال مصرف نمی‌کند و نتیجه را در سوابق ارسال ثبت نمی‌کند.</p>
     {!company.memoryId && <p role="alert">ابتدا سوپریوزر باید حافظه مالیاتی و شمارنده را تنظیم کند.</p>}
     <fieldset disabled={busy} className="max-h-96 space-y-3 overflow-y-auto">
       {selected.map(({_id,buyer,number,source})=><div key={_id} className="grid items-end gap-2 border-t pt-2 md:grid-cols-4"

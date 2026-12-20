@@ -1,0 +1,76 @@
+import { Router } from 'express';
+import { createHash } from 'node:crypto';
+import Bill from '../models/Bill.js';
+import Service from '../models/Service.js';
+import SystemSettings from '../models/SystemSettings.js';
+import { TaxProduct, TaxInvoice, TaxSubmission } from '../models/TaxDocuments.js';
+import { normalizeDigits } from '../utils/normalize.js';
+import { draftFromBill, mapping, InputError } from '../services/moadian/drafts.js';
+
+const router = Router({ mergeParams: true });
+router.use(async (req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  const settings = await SystemSettings.findById('system').lean();
+  const id = normalizeDigits(settings?.company?.nationalId).trim();
+  if (!/^\d{11}$/.test(id) || id !== normalizeDigits(req.params.companyId))
+    return res.status(409).json({ message: 'شناسه ملی شرکت را بررسی و صفحه را تازه کنید.' });
+  res.locals.taxCompany = id;
+  next();
+});
+
+router.get('/', async (req, res) => {
+  const companyId = res.locals.taxCompany;
+  const [services, products, drafts] = await Promise.all([
+    Service.find().select('title unit isActive').sort({ title: 1 }).lean(),
+    TaxProduct.find({ companyId }).select('service sstid mu basisPoints active').lean(),
+    TaxInvoice.find({ companyId }).sort({ createdAt: -1 }).limit(20).select('number issuedOn buyer total').lean(),
+  ]);
+  res.json({ services, products, drafts });
+});
+
+router.put('/products/:id', async (req, res) => {
+  const service = req.params.id;
+  const companyId = res.locals.taxCompany;
+  if (!/^[a-f\d]{24}$/i.test(service) || !await Service.exists({ _id: service }))
+    return res.status(404).json({ message: 'خدمت پیدا نشد.' });
+  const values = mapping(req.body);
+  await TaxProduct.updateOne({ companyId, service }, { $set: { ...values, updatedBy: req.user._id } },
+    { upsert: true, runValidators: true });
+  res.json({ saved: true });
+});
+
+router.post('/drafts', async (req, res) => {
+  const companyId = res.locals.taxCompany;
+  const number = normalizeDigits(typeof req.body?.number === 'string' ? req.body.number : '').trim();
+  if (!number || number.length > 40) throw new InputError('شماره قبض را وارد کنید.');
+  const bill = await Bill.findOne({ number }).populate('contractor', 'name nationalId').lean();
+  if (!bill?.contractor) throw new InputError('قبض یا طرف قرارداد پیدا نشد.');
+  if (await TaxInvoice.exists({ companyId, bill: bill._id }))
+    return res.status(409).json({ message: 'این قبض پیش‌نویس دارد. از فهرست یا جستجوی شماره قبض بازش کنید.' });
+  const products = await TaxProduct.find({ companyId, active: true }).sort({ _id: 1 }).lean();
+  const draft = { companyId, ...draftFromBill(bill, products), contractor: bill.contractor._id,
+    buyer: bill.contractor.name, buyerId: bill.contractor.nationalId };
+  const version = createHash('sha256').update(JSON.stringify(draft)).digest('hex');
+  if (req.body.version === undefined) return res.json({ draft, version });
+  if (version !== req.body.version)
+    return res.status(409).json({ message: 'اطلاعات تغییر کرده است. پیش‌نمایش را دوباره بگیرید.' });
+  const saved = await TaxInvoice.create({ ...draft, createdBy: req.user._id });
+  res.status(201).json({ draft: saved, history: [] });
+});
+
+router.get('/drafts/:number', async (req, res) => {
+  const companyId = res.locals.taxCompany;
+  const draft = await TaxInvoice.findOne({ companyId, number: normalizeDigits(req.params.number).trim() }).lean();
+  if (!draft) return res.status(404).json({ message: 'پیش‌نویس پیدا نشد.' });
+  const history = await TaxSubmission.find({ companyId, invoice: draft._id }).sort({ createdAt: -1 })
+    .select('createdAt status reference errorCode').lean();
+  const bill = await Bill.findById(draft.bill).select('status settledBy').lean();
+  res.json({ draft, history, cancelled: !bill || bill.status === 'cancelled' || !!bill.settledBy });
+});
+
+router.use((err, req, res, next) => {
+  if (err instanceof InputError) return res.status(400).json({ message: err.message });
+  if (err.code === 11000) return res.status(409).json({ message: 'رکورد تکراری است. فهرست را تازه کنید.' });
+  next(err);
+});
+export default router;

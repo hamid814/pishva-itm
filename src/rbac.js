@@ -23,6 +23,8 @@ export const waterAndBillPermissions = Object.freeze({
 
 export const permissions = Object.freeze({
   ...waterAndBillPermissions,
+  taxRead: 'tax.read', taxCreate: 'tax.create', taxUpdate: 'tax.update',
+  taxProducts: 'tax.products', taxBatch: 'tax.batch',
   readCompanyAccounts: 'companyAccounts.read',
   readUsers: 'users.read',
   createUsers: 'users.create',

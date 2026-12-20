@@ -112,18 +112,31 @@ const failures = {
   MEMORY_CHECK_FAILED: 'استعلام حافظه ناموفق بود.',
 };
 
+const diagnostics = {
+  ok:'موفق', missing:'روی سرور ثبت نشده', invalid:'قالب یا پاسخ نامعتبر',
+  mismatch:'با کلید خصوصی مطابقت ندارد', unchecked:'کلید خصوصی معتبر لازم است',
+  offline:'اتصال شبکه یا ارتباط امن برقرار نشد', timeout:'مهلت اتصال تمام شد',
+  http:'سرور درخواست را نپذیرفت', outOfDate:'خارج از بازه اعتبار',
+};
+
 export function TaxSettings() {
   const { data, error, reload } = useRequest(loadTax);
   const [saved, setSaved] = useState(null);
   const [draft, setDraft] = useState(null);
   const [busy, setBusy] = useState('');
   const [message, setMessage] = useState('');
+  const [report, setReport] = useState(null);
   const profile = saved ?? data;
   const memoryId = draft ?? profile?.memoryId ?? '';
   async function run(method) {
+    setReport(null);
     setBusy(method);
     setMessage('');
     try {
+      if (method === 'preflight') {
+        setReport(await api(taxUrl, { method:'POST', body:{ companyId:profile.companyId, mode:'preflight' } }));
+        return;
+      }
       const result = await api(taxUrl, { method, body: { memoryId, companyId: profile.companyId } });
       if (method === 'PUT') {
         setSaved(result);
@@ -147,15 +160,25 @@ export function TaxSettings() {
           ' · انقضا ' + new Date(profile.expiry).toLocaleString('fa-IR', { timeZone: 'Asia/Tehran' })}</p>
         <label className="block max-w-xs">شناسه یکتای حافظه مالیاتی
           <Input dir="ltr" maxLength={6} value={memoryId} autoComplete="off"
-            onChange={e => { setDraft(e.target.value.toUpperCase()); setMessage(''); }} />
+            onChange={e => { setReport(null); setDraft(e.target.value.toUpperCase()); setMessage(''); }} />
         </label>
         <div className="flex flex-wrap gap-2">
+          <Button type="button" variant="outline" onClick={()=>run('preflight')}>
+            {busy==='preflight' ? 'در حال بررسی…' : 'بررسی شبکه و کلیدها'}
+          </Button>
           <Button type="button" disabled={memoryId.length !== 6 || memoryId === profile.memoryId}
             onClick={() => run('PUT')}>{busy === 'PUT' ? 'در حال ذخیره…' : 'ذخیره شناسه'}</Button>
           <Button type="button" variant="outline" disabled={!memoryId || memoryId !== profile.memoryId}
-            onClick={() => run('POST')}>{busy === 'POST' ? 'در حال استعلام…' : 'آزمون اتصال'}</Button>
+            onClick={() => run('POST')}>{busy === 'POST' ? 'در حال استعلام…' : 'آزمون کامل اتصال'}</Button>
         </div>
       </fieldset>}
+    {report && <section role="status" className="space-y-1 rounded-lg bg-muted p-3">
+      <strong>بررسی اولیه · مالکیت و وضعیت حافظه هنوز بررسی نشده است</strong>
+      {[['network','دریافت چالش از سرور مؤدیان'],['key','خواندن کلید خصوصی RSA'],
+        ['pair','تطابق کلید عمومی و خصوصی'],['certificate','تطابق گواهی و بازه اعتبار']].map(([key,title])=>
+        <p key={key}>{title} · {diagnostics[report[key]] ?? 'نامشخص'}</p>)}
+      <p className="text-sm">کلید عمومی برای مقایسه اختیاری است. آزمون کامل به گواهی و شناسه ذخیره‌شده نیاز دارد.</p>
+    </section>}
     <p role="status">{message}</p>
     {profile && <TaxKeys companyId={profile.companyId} />}
   </section>;

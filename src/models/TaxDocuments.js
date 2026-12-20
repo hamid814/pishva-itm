@@ -14,16 +14,32 @@ product.index({ companyId: 1, service: 1 }, { unique: true });
 
 const line = new mongoose.Schema({ ...fields, title: String, unit: String, quantity: Number,
   rate: Number, amount: Number, tax: Number, total: Number, rounding: Boolean }, { _id: false });
-const invoice = new mongoose.Schema({
-  companyId, bill: ref('Bill'), number: String, issuedOn: String, contractor: ref('User'),
-  buyer: String, buyerId: String, lines: { type: [line], validate: rows => rows.length > 0 },
+const common = {
+  companyId, number: { type:String, required:true }, issuedOn: String,
+  buyer: String, buyerId: String,
   subtotal: Number, tax: Number, total: Number, createdBy: ref('User'),
   sentViaSepidar: { type: Boolean, default: false },
   sepidarChanges: { type: [new mongoose.Schema({
     marked: Boolean, by: ref('User'), at: Date,
   }, { _id: false })], select: false, default: undefined },
   status: { type: String, enum: ['draft'], default: 'draft' },
-}, { timestamps: true });
+};
+const invoice = new mongoose.Schema({
+  ...common, bill: ref('Bill'), contractor: ref('User'),
+  lines: { type: [line], validate: rows => rows.length > 0 },
+}, { timestamps:true });
+// Separate collection preserves the existing unique company/bill index, including on deployed databases.
+const manualLine = line.clone();
+manualLine.path('service').required(false);
+manualLine.add({ discount:Number, gross:Number });
+const manual = new mongoose.Schema({
+  ...common, source: { type:String, default:'manual', immutable:true },
+  naturalOrLegal: { type:String, enum:['legal','natural'], required:true },
+  tinb:String, bpc:String, setm:Number, paid:Number, pmt:Number, trn:String,
+  lines: { type:[manualLine], validate:rows=>rows.length>0 },
+}, { timestamps:true });
+manual.index({companyId:1, number:1}, {unique:true});
+manual.index({companyId:1, createdAt:-1});
 invoice.index({ companyId: 1, bill: 1 }, { unique: true });
 invoice.index({ companyId: 1, createdAt: -1 });
 
@@ -39,12 +55,16 @@ const submission = new mongoose.Schema({
 }, { timestamps: true });
 submission.index({ companyId: 1, invoice: 1, createdAt: -1 });
 
+export const ManualInvoice = mongoose.model('ManualInvoice', manual);
+export async function findDraft(filter) {
+  return await TaxInvoice.findOne(filter).lean() ?? ManualInvoice.findOne(filter).lean();
+}
 export const TaxProduct = mongoose.model('TaxProduct', product);
 export const TaxInvoice = mongoose.model('TaxInvoice', invoice);
 // Guard new attempts only. Keep existing submission history readable.
 submission.pre('validate', async function () {
   if (this.isNew && this.invoice && this.companyId &&
-      !await TaxInvoice.exists({ _id: this.invoice, companyId: this.companyId, sentViaSepidar: { $ne: true } })) {
+      !await findDraft({ _id: this.invoice, companyId: this.companyId, sentViaSepidar: { $ne: true } })) {
     this.invalidate('invoice', 'صورتحساب نامعتبر است یا از سپیدار ارسال شده است.');
   }
 });

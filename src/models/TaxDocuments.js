@@ -30,6 +30,11 @@ invoice.index({ companyId: 1, createdAt: -1 });
 const submission = new mongoose.Schema({
   companyId, invoice: ref('TaxInvoice'), actor: ref('User'), uid: { type: String, required: true },
   reference: String, errorCode: String,
+  memory: { type: String, match: /^[A-Z0-9]{6}$/ },
+  startedAt: Number, revision: { type: Number, min: 0, default: 0 },
+  events: { type: [new mongoose.Schema({
+    at: Date, status: String, reference: String, errorCode: String,
+  }, { _id: false })], select: false, default: undefined },
   status: { type: String, required: true, enum: ['pending','accepted','rejected','unknown'] },
 }, { timestamps: true });
 submission.index({ companyId: 1, invoice: 1, createdAt: -1 });

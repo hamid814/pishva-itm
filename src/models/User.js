@@ -54,6 +54,19 @@ const UserSchema = new mongoose.Schema({
     enum: ['natural', 'legal'],
     required: true,
   },
+  economicCode: {
+    type: String, set: value => normalizeDigits(value).trim(),
+    validate: {
+      validator(value) {
+        return !value || (this.naturalOrLegal === 'legal' ? /^\d{11}$/ : /^\d{14}$/).test(value);
+      },
+      message: 'شماره اقتصادی برای شخص حقوقی ۱۱ رقم و برای شخص حقیقی ۱۴ رقم است.',
+    },
+  },
+  postalCode: {
+    type: String, set: value => normalizeDigits(value).trim(),
+    match: [/^\d{10}$/, 'کد پستی باید ۱۰ رقم باشد.'],
+  },
   nationalId: {
     type: String,
     required: true,

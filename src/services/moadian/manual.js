@@ -20,6 +20,11 @@ function line(item, index, catalog) {
   const unit = str(stored ? stored.unit : item.unit);
   check(title && title.length <= 120 && unit && unit.length <= 40, msg + 'شرح و واحد را بررسی کنید.');
   const { sstid, mu, basisPoints } = stored || mapping({ sstid:item.sstid, mu:item.mu, rate:item.vat, active:true });
+  return { ...(stored && {service:item.service}), title, unit, sstid, mu:mu||'', basisPoints,
+    ...calculateLine(item, basisPoints, msg) };
+}
+
+export function calculateLine(item, basisPoints, msg) {
   const decimal = digits(item.quantity).replace('٫','.');
   check(/^\d{1,16}(\.\d{1,8})?$/.test(decimal), msg + 'مقدار باید حداکثر هشت رقم اعشار داشته باشد.');
   const quantity = Number(decimal);
@@ -32,8 +37,7 @@ function line(item, index, catalog) {
   check(Number.isSafeInteger(gross) && gross > discount, msg + 'مبلغ باید مثبت و از تخفیف بیشتر باشد.');
   const amount = gross - discount;
   const tax = Number((BigInt(amount) * BigInt(basisPoints) + 5000n) / 10000n);
-  return { ...(stored && {service:item.service}), title, unit, sstid, mu:mu||'', basisPoints,
-    quantity, rate, gross, discount, amount, tax, total:amount+tax };
+  return { quantity, rate, gross, discount, amount, tax, total:amount+tax };
 }
 
 export function manualDraft(input, catalog = new Map()) {

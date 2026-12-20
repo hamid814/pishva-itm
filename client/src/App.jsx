@@ -1,3 +1,4 @@
+import Moadian from './components/pages/Moadian';
 import { Router, Route, Switch } from 'wouter';
 
 import Layout from './components/layout/Layout';
@@ -81,6 +82,8 @@ export default function App() {
                     <Route path="/bills" component={Bills} />
                     <Route path="/payments" component={Payments} />
                     <Route path="/finance" component={Finance} />
+                    <Route path="/moadian" component={Moadian} />
+                    <Route path="/moadian/:tab" component={Moadian} />
                     <Route path="/system-settings" component={SystemSettings} />
                     <Route path="/settings" component={Settings} />
 

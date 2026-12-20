@@ -1,4 +1,3 @@
-import TaxDocuments from './TaxDocuments';
 import TaxKeys from './TaxKeys';
 import { useState } from 'react';
 import { Link } from 'wouter';
@@ -68,8 +67,7 @@ function Editor() {
         <Button type="submit">ذخیره اطلاعات شرکت</Button>
       </fieldset>
     </form>
-    {data.company?.nationalId && <TaxDocuments key={data.company.nationalId} companyId={data.company.nationalId} />}
-    <TaxSettings key={data.company?.nationalId || 'empty'} />
+    <Link href="/moadian/settings" className="block rounded-xl border p-4 text-primary">تنظیمات اتصال سامانه مؤدیان ←</Link>
     {[false, true].map(smart => <form key={String(smart)} onSubmit={e => save(e, smart ? '/water/smart-bills/rules' : '/system-settings')}>
       <fieldset disabled={busy} className="space-y-4 rounded-xl border bg-card p-4">
         <h2 className="font-bold">{smart ? 'صدور هوشمند آب' : 'مصرف آب، قبوض و پرداخت'}</h2>
@@ -114,7 +112,7 @@ const failures = {
   MEMORY_CHECK_FAILED: 'استعلام حافظه ناموفق بود.',
 };
 
-function TaxSettings() {
+export function TaxSettings() {
   const { data, error, reload } = useRequest(loadTax);
   const [saved, setSaved] = useState(null);
   const [draft, setDraft] = useState(null);

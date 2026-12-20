@@ -120,7 +120,7 @@ export default function TaxDocuments({ companyId, access, products = false, init
       <p>پایه {money(draft.subtotal)} · مالیات {money(draft.tax)} · جمع {money(draft.total)} ریال</p>
       {draft.lines.some(l => l.rounding) && <p>اختلاف گرد کردن یک ریال در آبونمان طبق قبض حفظ شد.</p>}
       <label className="flex items-center gap-2 rounded-md border p-3">
-        <input type="checkbox" className="size-4" disabled={!!shown.history?.length || (!shown.version && !access.update)} checked={!!draft.sentViaSepidar}
+        <input type="checkbox" className="size-4" disabled={!!shown.head || !!shown.history?.length || (!shown.version && !access.update)} checked={!!draft.sentViaSepidar}
           onChange={e => changeSepidar(e.target.checked)} />
         این صورتحساب از سپیدار ارسال شده است
       </label>
@@ -135,7 +135,10 @@ export default function TaxDocuments({ companyId, access, products = false, init
           {new Date(event.at ?? h.updatedAt ?? h.createdAt).toLocaleString('fa-IR', { timeZone:'Asia/Tehran' })} · {statuses[event.status]} {event.errorCode} {taxError(event.errorCode)}
         </p>)}
       </section>)}
-      {draft._id && <Adjustment key={draft._id} draft={draft} initial={shown.proposal}
+      {draft._id && <Adjustment key={draft._id + ':' + (shown.head?.taxid || '')} draft={draft} initial={shown.proposal}
+        head={shown.head} chain={shown.chain ?? []}
+        canRecord={access.update && (shown.history?.length ? shown.history[0].status==='accepted' : draft.sentViaSepidar)}
+        recorded={entry=>show({...shown,head:entry,proposal:entry,chain:[...(shown.chain ?? []),entry]})}
         url={url} canCreate={access.create} />}
     </article>}
   </fieldset>;
@@ -279,24 +282,41 @@ function SimulationReport({ data }) {
 
 const kinds = { correct:'اصلاحی', cancel:'ابطالی', return:'برگشت از فروش' };
 
-function Adjustment({ draft, initial, url, canCreate }) {
+function Adjustment({ draft, initial, url, canCreate, head, chain, canRecord, recorded }) {
+  const basis = head ? head.lines.map(row=>({...draft.lines[row.index],...row})) : draft.lines;
+  const closed = head?.kind === 'cancel';
   const [kind, choose] = useState('correct');
   const [saved, setSaved] = useState(initial);
   const [preview, show] = useState(null);
   const [busy, lock] = useState(false);
   const [error, notify] = useState('');
+  async function record(e) {
+    e.preventDefault();
+    if (busy) return;
+    const values = new FormData(e.currentTarget);
+    lock(true);
+    notify('');
+    try {
+      const data = await api(url+'/drafts/'+draft._id+'/reference',{method:'POST',body:{
+        taxid:values.get('taxid'),confirmed:values.has('confirmed'),
+        revision:saved?.revision ?? 0,parent:head?.taxid ?? '',
+      }});
+      recorded(data.saved);
+    } catch (err) { notify(err.message); }
+    finally { lock(false); }
+  }
   async function submit(e) {
     e.preventDefault();
     if (busy) return;
     const values = new FormData(e.currentTarget);
-    const rows = draft.lines.map((_,i)=>({quantity:values.get('qty'+i), rate:values.get('rate'+i)}));
+    const rows = basis.map((_,i)=>({quantity:values.get('qty'+i), rate:values.get('rate'+i)}));
     const save = e.nativeEvent.submitter?.value === 'save';
     if (save && !preview) return;
     lock(true);
     notify('');
     try {
       const result = await api(url+'/drafts/'+draft._id+'/adjustment', {method:'POST',
-        body:{kind,rows,reason:values.get('reason'),version:save ? preview.version : undefined}});
+        body:{kind,rows,parent:head?.taxid ?? '',reason:values.get('reason'),version:save ? preview.version : undefined}});
       if (save) { setSaved(result.saved); show(null); }
       else show(result);
     } catch (err) { notify(err.message); show(null); }
@@ -305,23 +325,39 @@ function Adjustment({ draft, initial, url, canCreate }) {
   function summary(item) {
     return <div className="space-y-1 rounded-lg bg-muted p-3">
       <strong>{kinds[item.kind]} · {item.reason}</strong>
+      {item.irtaxid && <p>مرجع <bdi>{item.irtaxid}</bdi> · موضوع {item.ins}</p>}
       {item.lines.map(row=><p key={row.index}>{draft.lines[row.index].title} · {row.quantity} × {money(row.rate)} · با مالیات {money(row.total)} ریال</p>)}
-      <p>مالیات {money(item.tax)} · جمع جدید {money(item.total)} · تغییر نسبت به مبنا <bdi>{money(item.total-draft.total)}</bdi> ریال</p>
+      <p>مالیات {money(item.tax)} · جمع جدید {money(item.total)} · تغییر نسبت به مبنا <bdi>{money(item.total-(head?.total ?? draft.total))}</bdi> ریال</p>
     </div>;
   }
-  if (!canCreate && !saved) return null;
+  if (!canCreate && !saved && !canRecord) return null;
   return <details className="space-y-3 rounded-lg border p-3">
     <summary className="cursor-pointer">اصلاح، ابطال و برگشت از فروش {saved && '· نسخه '+saved.revision}</summary>
     <p>پیش‌نویس داخلی است. سند اصلی و مانده حساب تغییر نمی‌کنند و ارسالی انجام نمی‌شود.</p>
-    {saved && <div role="status">آخرین نسخه ذخیره‌شده {summary(saved)}</div>}
-    {canCreate && <form onSubmit={submit} onChange={()=>{show(null);notify('');}}>
+    {chain.length>0 && <section className="space-y-1">
+      <strong>زنجیره ثبت دستی · بدون استعلام سامانه</strong>
+      {chain.map(row=><p key={row.taxid}>{kinds[row.kind] ?? 'اصلی'} · <bdi>{row.taxid}</bdi></p>)}
+      <p>{closed ? 'زنجیره با ابطال بسته شد.' : 'مبلغ آخرین مرجع '+money(head.total)+' ریال'}</p>
+    </section>}
+    {error && <p role="alert">{error}</p>}
+    {saved && !saved.taxid && <div role="status">آخرین نسخه ذخیره‌شده {summary(saved)}</div>}
+    {canRecord && !closed && (!head || (saved?.irtaxid===head.taxid && !saved.taxid)) &&
+      <form className="space-y-2 rounded-lg border p-3" onSubmit={record} key={saved?.revision ?? 0}>
+        {!head && saved && <p>پس از ثبت شماره اصلی، نسخه داخلی قبلی در سوابق می‌ماند و باید پیش‌نویس ارجاعی را بر اساس شماره ثبت‌شده دوباره بسازید.</p>}
+        <label>شماره مالیاتی {head ? kinds[saved.kind] : 'سند اصلی'} در کارپوشه
+          <Input name="taxid" dir="ltr" minLength={22} maxLength={22} required />
+        </label>
+        <label className="block"><input type="checkbox" name="confirmed" required /> ثبت موفق سند، شماره و تطابق اقلام را در کارپوشه بررسی کردم. ثبت دستی قابل ویرایش نیست.</label>
+        <Button type="submit" disabled={busy}>ثبت دستی شماره مالیاتی</Button>
+      </form>}
+    {canCreate && !closed && <form onSubmit={submit} onChange={()=>{show(null);notify('');}}>
       <fieldset disabled={busy} className="space-y-3">
-        <label>نسخه جدید بر اساس سند اصلی
+        <label>نسخه جدید بر اساس {head ? 'آخرین مرجع' : 'سند اصلی'}
           <select className="mx-2 rounded border bg-background p-2" value={kind} onChange={e=>choose(e.target.value)}>
             {Object.entries(kinds).map(([id,title])=><option key={id} value={id}>{title}</option>)}
           </select>
         </label>
-        {kind!=='cancel' && draft.lines.map((row,i)=><div key={kind+i} className="grid items-end gap-2 sm:grid-cols-3">
+        {kind!=='cancel' && basis.map((row,i)=><div key={kind+i} className="grid items-end gap-2 sm:grid-cols-3">
           <span>{row.title} · مقدار اولیه {row.quantity}</span>
           <label>{kind==='return'?'مقدار باقی‌مانده':'مقدار جدید'}
             <Input required dir="ltr" inputMode="decimal" name={'qty'+i} defaultValue={row.quantity}/></label>
@@ -329,7 +365,6 @@ function Adjustment({ draft, initial, url, canCreate }) {
             readOnly={kind==='return'} defaultValue={row.rate}/></label>
         </div>)}
         <label>علت تغییر<Input name="reason" maxLength={500} required /></label>
-        {error && <p role="alert">{error}</p>}
         {preview && summary(preview.result)}
         <Button type="submit" value="preview" variant="outline">پیش‌نمایش</Button>
         {preview && <Button type="submit" value="save">ذخیره نسخه داخلی</Button>}

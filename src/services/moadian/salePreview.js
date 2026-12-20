@@ -68,13 +68,14 @@ export function previewSale({ draft, bill, seller, buyer, records, input, memory
     check(bill && ['issued','partial','paid'].includes(bill.status) && !bill.settlementOf && !bill.settledBy &&
       String(draft.bill) === String(bill._id) && String(draft.contractor) === String(bill.contractor) &&
       buyer && String(buyer._id) === String(draft.contractor) && buyer.nationalId === draft.buyerId &&
+      (!draft.naturalOrLegal || draft.naturalOrLegal === buyer.naturalOrLegal) &&
       total === bill.total && tax === bill.tax && subtotal === bill.subtotal, 'خریدار یا وضعیت قبض تغییر کرده است.');
   }
   const paid = manual ? draft.paid : bill.paid;
   check([subtotal, tax, total, paid].every(money) && subtotal > 0 && subtotal + tax === total && paid <= total,
     'جمع پیش‌نویس معتبر نیست.');
   const identity = manual ? parties(seller, {naturalOrLegal:draft.naturalOrLegal,nationalId:draft.buyerId}, draft)
-    : parties(seller,buyer,input);
+    : parties(seller,buyer,input.tinb === undefined && input.bpc === undefined ? draft : input);
   const payments = manual ? (paid ? [{ pmt:draft.pmt, pv:paid, ...(draft.trn && {trn:draft.trn}) }] : [])
     : paymentRows(records,bill,warnings);
   check(payments.reduce((s,p) => s + p.pv, 0) === paid, 'مبالغ تخصیص‌یافته با پرداخت ثبت‌شده برابر نیست.');

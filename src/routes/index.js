@@ -1,3 +1,4 @@
+import { keyTools } from '../services/moadian/keyTools.js';
 import { taxProfile } from '../controllers/taxProfileController.js';
 import { getSettings, saveSettings, saveCompany, superuserOnly } from '../controllers/systemSettingsController.js';
 import { listAccounts, listCompanyAccounts, saveAccount } from '../controllers/bankAccountController.js';
@@ -50,6 +51,7 @@ router.get('/bank-accounts/company', protect, requirePasswordChanged, authorize(
 router.get('/bank-accounts', protect, requirePasswordChanged, superuserOnly, listAccounts);
 router.post('/bank-accounts', protect, requirePasswordChanged, superuserOnly, saveAccount);
 router.put('/bank-accounts/:id', protect, requirePasswordChanged, superuserOnly, saveAccount);
+router.post('/system-settings/tax/keys', protect, requirePasswordChanged, superuserOnly, keyTools);
 router.route('/system-settings/tax')
   .all(protect, requirePasswordChanged, superuserOnly)
   .get(taxProfile).put(taxProfile).post(taxProfile);

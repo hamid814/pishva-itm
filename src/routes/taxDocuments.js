@@ -1,3 +1,6 @@
+import { authorize } from '../middlewares/authMiddleware.js';
+import { permissions as p } from '../rbac.js';
+import { taxList } from '../controllers/taxWorkspace.js';
 import taxNumbers from './taxNumbers.js';
 import { Router } from 'express';
 import { createHash } from 'node:crypto';
@@ -19,18 +22,18 @@ router.use(async (req, res, next) => {
   next();
 });
 
-router.use('/numbers/:memory', taxNumbers);
+router.get('/list', taxList);
+router.use('/numbers/:memory', authorize(p.taxBatch), taxNumbers);
 router.get('/', async (req, res) => {
   const companyId = res.locals.taxCompany;
-  const [services, products, drafts] = await Promise.all([
+  const [services, products] = await Promise.all([
     Service.find().select('title unit isActive').sort({ title: 1 }).lean(),
     TaxProduct.find({ companyId }).select('service sstid mu basisPoints active').lean(),
-    TaxInvoice.find({ companyId }).sort({ createdAt: -1 }).limit(20).select('number issuedOn buyer total sentViaSepidar').lean(),
   ]);
-  res.json({ services, products, drafts });
+  res.json({ services, products });
 });
 
-router.put('/products/:id', async (req, res) => {
+router.put('/products/:id', authorize(p.taxProducts), async (req, res) => {
   const service = req.params.id;
   const companyId = res.locals.taxCompany;
   if (!/^[a-f\d]{24}$/i.test(service) || !await Service.exists({ _id: service }))
@@ -41,7 +44,7 @@ router.put('/products/:id', async (req, res) => {
   res.json({ saved: true });
 });
 
-router.post('/drafts', async (req, res) => {
+router.post('/drafts', authorize(p.taxCreate), async (req, res) => {
   const companyId = res.locals.taxCompany;
   const number = normalizeDigits(typeof req.body?.number === 'string' ? req.body.number : '').trim();
   if (!number || number.length > 40) throw new InputError('شماره قبض را وارد کنید.');
@@ -63,11 +66,13 @@ router.post('/drafts', async (req, res) => {
   res.status(201).json({ draft: saved, history: [] });
 });
 
-router.patch('/drafts/:id/sepidar', async (req, res) => {
+router.patch('/drafts/:id/sepidar', authorize(p.taxUpdate), async (req, res) => {
   const companyId = res.locals.taxCompany;
   const marked = req.body?.sentViaSepidar;
   if (!/^[a-f0-9]{24}$/i.test(req.params.id) || typeof marked !== 'boolean')
     throw new InputError('وضعیت ارسال نامعتبر است.');
+  if (await TaxSubmission.exists({ companyId, invoice: req.params.id }))
+    return res.status(409).json({ message: 'برای این سند سابقه ارسال از نیما ثبت شده است.' });
   const updated = await TaxInvoice.findOneAndUpdate({
     _id: req.params.id, companyId, status: 'draft',
     sentViaSepidar: marked ? { $ne: true } : true,
@@ -84,7 +89,7 @@ router.get('/drafts/:number', async (req, res) => {
   const draft = await TaxInvoice.findOne({ companyId, number: normalizeDigits(req.params.number).trim() }).lean();
   if (!draft) return res.status(404).json({ message: 'پیش‌نویس پیدا نشد.' });
   const history = await TaxSubmission.find({ companyId, invoice: draft._id }).sort({ createdAt: -1 })
-    .select('createdAt status reference errorCode').lean();
+    .select('createdAt updatedAt status reference errorCode uid +events').lean();
   const bill = await Bill.findById(draft.bill).select('status settledBy').lean();
   res.json({ draft, history, cancelled: !bill || bill.status === 'cancelled' || !!bill.settledBy });
 });

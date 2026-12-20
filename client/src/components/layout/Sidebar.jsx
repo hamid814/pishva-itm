@@ -1,3 +1,4 @@
+import { taxAccess, taxTabs } from '@/lib/taxAccess';
 import { availableBillForms } from '../pages/billing/services';
 import { useState } from 'react';
 import { Link, useLocation } from 'wouter';
@@ -31,6 +32,7 @@ const iconColors = new Map([
   [Wallet, 'text-[#16a34a]'],
   [Droplets, 'text-sky-500'],
   [Settings, 'text-slate-500'],
+  [ReceiptText, 'text-teal-600'],
 ]);
 
 export default function Sidebar({ collapsed }) {
@@ -120,6 +122,9 @@ export default function Sidebar({ collapsed }) {
       : []),
   ];
 
+  const taxItems = taxTabs(taxAccess(user)).map(([title, href], i) =>
+    [title, href, href.endsWith('settings') ? Settings : href.endsWith('products') ? Tags :
+      href.endsWith('queue') ? ClipboardCheck : i === 0 ? ChartColumn : List]);
   const otherMenuItems = [
     {
       title: 'قراردادها',
@@ -138,6 +143,7 @@ export default function Sidebar({ collapsed }) {
         ]
       : []),
     { title: 'مالی', href: '/finance', icon: Wallet, children: financeItems },
+    ...(taxItems.length ? [{ title: 'مؤدیان', href: '/moadian', icon: ReceiptText, children: taxItems }] : []),
     { title: 'تنظیمات', href: '/settings', icon: Settings },
   ];
 
@@ -172,7 +178,7 @@ export default function Sidebar({ collapsed }) {
     >
       <nav
         className="
-          flex items-center justify-around p-2 max-md:[&>*]:flex-1 max-md:[&_span]:text-[10px] max-md:[&>a]:px-0
+          flex items-center justify-around p-2 max-md:px-0 max-md:[&>*]:min-w-0 max-md:[&>*]:flex-1 max-md:[&>div>button]:px-0 max-md:[&_span]:text-[10px] max-md:[&>a]:px-0
           md:flex-col md:items-stretch md:justify-start md:gap-1 md:p-0
         "
       >

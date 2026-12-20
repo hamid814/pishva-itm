@@ -68,3 +68,26 @@ test('reject incomplete payload and do not accept arbitrary key material', () =>
   assert.throws(() => sealInvoice({}, {}, {}), /Incomplete invoice/);
   assert.throws(() => sealInvoice(previewSale(example(0)).invoice, { certificate: 'invalid' }, {}));
 });
+
+test('bill preview uses saved buyer fields unless explicitly overridden', () => {
+  const x = example(0);
+  x.draft.naturalOrLegal = 'legal';
+  x.draft.tinb = '01234567890';
+  delete x.input.tinb;
+  assert.equal(previewSale(x).invoice.header.tinb, '01234567890');
+  x.input.tinb = '12345678901';
+  assert.equal(previewSale(x).invoice.header.tinb, x.input.tinb);
+  assert.equal(x.draft.tinb, '01234567890');
+  x.input.tinb = '';
+  assert.throws(() => previewSale(x));
+  x.buyer.naturalOrLegal = 'natural';
+  assert.throws(() => previewSale(x), /خریدار یا وضعیت/);
+});
+test('natural buyer keeps the postal code from the bill draft', () => {
+  const x = example(0);
+  x.buyer.naturalOrLegal = x.draft.naturalOrLegal = 'natural';
+  x.buyer.nationalId = x.draft.buyerId = '0123456789';
+  x.draft.bpc = '0987654321';
+  delete x.input.tinb;
+  assert.equal(previewSale(x).invoice.header.bpc, x.draft.bpc);
+});

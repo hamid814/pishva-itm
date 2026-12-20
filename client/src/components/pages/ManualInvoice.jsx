@@ -16,6 +16,8 @@ export default function ManualInvoice({ companyId, saved }) {
   const [lines, setLines] = useState([blank(1)]);
   const [method, setMethod] = useState('');
   const [type, setType] = useState('legal');
+  const [profile, setProfile] = useState(null);
+  const [buyerId, setBuyerId] = useState('');
   const [preview, setPreview] = useState(null);
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
@@ -25,6 +27,18 @@ export default function ManualInvoice({ companyId, saved }) {
     ...s, product:data.products.find(p=>p.active && p.service===s._id),
   })).filter(s=>s.product);
   function invalidate() { setPreview(null); setNotice(''); }
+  async function lookup() {
+    if (busy) return;
+    invalidate();
+    setBusy(true);
+    try {
+      const match = await api(url+'/buyer', { method:'POST', body:{ nationalId:buyerId } });
+      setType(match.naturalOrLegal);
+      setBuyerId(match.buyerId);
+      setProfile(match);
+    } catch (err) { setNotice(err.message); }
+    finally { setBusy(false); }
+  }
   function change(rows) { invalidate(); setLines(rows); }
   async function submit(e) {
     e.preventDefault();
@@ -52,13 +66,23 @@ export default function ManualInvoice({ companyId, saved }) {
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <label>شماره داخلی (پیشوند خودکار M-)<Input dir="ltr" name="number" maxLength={30} required placeholder="1405-001" /></label>
           <label>تاریخ سند<Input dir="ltr" name="issuedOn" defaultValue={today()} required maxLength={10} /></label>
-          <label>نوع خریدار<select className={selectClass} value={type} onChange={e=>setType(e.target.value)}>
+          <label>نوع خریدار<select className={selectClass} value={type} onChange={e=>{ setType(e.target.value); setBuyerId(''); setProfile(null); }}>
             <option value="legal">حقوقی</option><option value="natural">حقیقی</option>
           </select></label>
-          <label>نام خریدار<Input name="buyer" maxLength={150} required /></label>
-          <label key={type}>{type==='legal'?'شناسه ملی':'کد ملی'}<Input name="buyerId" inputMode="numeric" dir="ltr" required maxLength={type==='legal'?11:10}/></label>
-          <label key={'tinb-'+type}>شماره اقتصادی<Input name="tinb" inputMode="numeric" dir="ltr" required={type==='legal'} maxLength={type==='legal'?11:14}/></label>
-          <label>کد پستی {type==='natural'?'(در نبود شماره اقتصادی الزامی)':'(اختیاری)'}<Input name="bpc" dir="ltr" inputMode="numeric" maxLength={10}/></label>
+          <label>{type==='legal'?'شناسه ملی':'کد ملی'}
+            <Input name="buyerId" inputMode="numeric" dir="ltr" required maxLength={type==='legal'?11:10}
+              value={buyerId} onChange={e=>{ setBuyerId(e.target.value); if (profile?.buyerId) setProfile(null); }} />
+          </label>
+          <Button type="button" className="self-end" disabled={buyerId.length !== (type==='legal'?11:10)}
+            onClick={lookup}>دریافت اطلاعات از پرونده</Button>
+          {profile?.buyerId && <p role="status">اطلاعات پرونده بارگذاری شد. مشخصات خریدار را بررسی کنید.</p>}
+          <label>نام خریدار<Input name="buyer" value={profile?.buyer ?? ''}
+            onChange={e=>setProfile({...profile,buyer:e.target.value})} maxLength={150} required /></label>
+          <label>شماره اقتصادی<Input name="tinb" inputMode="numeric" dir="ltr" required={type==='legal'}
+            value={profile?.tinb ?? ''} onChange={e=>setProfile({...profile,tinb:e.target.value})} maxLength={type==='legal'?11:14}/></label>
+          <label>کد پستی {type==='natural'?'(در نبود شماره اقتصادی الزامی)':'(اختیاری)'}
+            <Input name="bpc" dir="ltr" inputMode="numeric" maxLength={10} value={profile?.bpc ?? ''}
+              onChange={e=>setProfile({...profile,bpc:e.target.value})}/></label>
         </div>
       </section>
       {lines.map((l,i)=>{

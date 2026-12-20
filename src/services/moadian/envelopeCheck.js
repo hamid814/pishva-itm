@@ -1,3 +1,4 @@
+import { simulateDelivery } from './simulateDelivery.js';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { X509Certificate, webcrypto } from 'node:crypto';
@@ -8,7 +9,7 @@ const decode = s => Buffer.from(s, 'base64url');
 let running = false;
 
 // Only synthetic credentials. Nothing from the active signing configuration is used.
-export async function checkEnvelope(invoice) {
+export async function checkEnvelope(invoice, scenario) {
   if (running) throw Error('Check in progress');
   running = true;
   try {
@@ -42,7 +43,11 @@ export async function checkEnvelope(invoice) {
         h.crit?.[0] !== 'sigT' || !Number.isFinite(Date.parse(h.sigT)) ||
         !await subtle.verify('RSASSA-PKCS1-v1_5', verifier, decode(signature), Buffer.from(meta + '.' + payload)) ||
         decode(payload).toString('utf8') !== JSON.stringify(invoice)) throw Error('Invalid JWS');
-    return { localOnly: true, verified: true };
+    const check = { localOnly: true, verified: true };
+    if (scenario) check.delivery = await simulateDelivery({
+      certificate, privateKey, clientId: invoice.header.taxid.slice(0, 6),
+    }, envelope, scenario);
+    return check;
   } finally {
     running = false;
   }

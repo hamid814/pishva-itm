@@ -26,6 +26,8 @@ const initialForm = {
   phoneNumber: '',
   naturalOrLegal: '',
   nationalId: '',
+  economicCode: '',
+  postalCode: '',
   contactInfo: [{}],
   isActive: 'true',
   roles: [],
@@ -52,7 +54,7 @@ export default function CreateUser() {
     setFormData((prev) => ({
       ...prev,
       [name]: value,
-      ...(name === 'naturalOrLegal' && { title: value === 'legal' ? 'شرکت' : '' }),
+      ...(name === 'naturalOrLegal' && { economicCode: '', postalCode: '', title: value === 'legal' ? 'شرکت' : '' }),
     }));
   };
 
@@ -221,6 +223,17 @@ export default function CreateUser() {
                     placeholder={idLabel}
                     required
                   />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="economicCode">شماره اقتصادی</Label>
+                  <Input id="economicCode" name="economicCode" dir="ltr" inputMode="numeric"
+                    value={formData.economicCode} onChange={handleChange} maxLength={14}
+                    placeholder={isLegal ? '۱۱ رقم' : '۱۴ رقم'} />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="postalCode">کد پستی</Label>
+                  <Input id="postalCode" name="postalCode" dir="ltr" inputMode="numeric"
+                    value={formData.postalCode} onChange={handleChange} maxLength={10} placeholder="۱۰ رقم" />
                 </div>
               </div>
             </div>

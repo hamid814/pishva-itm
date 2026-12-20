@@ -1,3 +1,5 @@
+import { manualDraft } from '../services/moadian/manual.js';
+import { visitDate } from '../utils/subscriptionFields.js';
 import { authorize } from '../middlewares/authMiddleware.js';
 import { permissions as p } from '../rbac.js';
 import { taxList } from '../controllers/taxWorkspace.js';
@@ -7,7 +9,7 @@ import { createHash } from 'node:crypto';
 import Bill from '../models/Bill.js';
 import Service from '../models/Service.js';
 import SystemSettings from '../models/SystemSettings.js';
-import { TaxProduct, TaxInvoice, TaxSubmission } from '../models/TaxDocuments.js';
+import { ManualInvoice, TaxProduct, TaxInvoice, TaxSubmission } from '../models/TaxDocuments.js';
 import { normalizeDigits } from '../utils/normalize.js';
 import { draftFromBill, mapping, InputError } from '../services/moadian/drafts.js';
 
@@ -44,6 +46,27 @@ router.put('/products/:id', authorize(p.taxProducts), async (req, res) => {
   res.json({ saved: true });
 });
 
+router.post('/manual', authorize(p.taxCreate), async (req, res) => {
+  const companyId = res.locals.taxCompany;
+  const input = req.body ?? {};
+  const [services, products] = await Promise.all([
+    Service.find({ isActive:true }).select('title unit').lean(),
+    TaxProduct.find({ companyId, active:true }).select('service sstid mu basisPoints').lean(),
+  ]);
+  const names = new Map(services.map(s=>[String(s._id),s]));
+  const catalog = new Map(products.filter(p=>names.has(String(p.service)))
+    .map(p=>[String(p.service),{ ...p, ...names.get(String(p.service)) }]));
+  const draft = { companyId, ...manualDraft(input,catalog) };
+  if (!visitDate(draft.issuedOn)) throw new InputError('تاریخ شمسی معتبر تا امروز را وارد کنید.');
+  const version = createHash('sha256').update(JSON.stringify(draft)).digest('hex');
+  if (input.version === undefined) return res.json({draft,version});
+  if (version !== input.version)
+    return res.status(409).json({message:'اطلاعات یا نرخ‌ها تغییر کرده‌اند. دوباره پیش‌نمایش بگیرید.'});
+  const saved = await ManualInvoice.create({ ...draft, createdBy:req.user._id,
+    sepidarChanges:draft.sentViaSepidar ? [{marked:true,by:req.user._id,at:new Date()}] : undefined });
+  return res.status(201).json({draft:saved, history:[]});
+});
+
 router.post('/drafts', authorize(p.taxCreate), async (req, res) => {
   const companyId = res.locals.taxCompany;
   const number = normalizeDigits(typeof req.body?.number === 'string' ? req.body.number : '').trim();
@@ -73,7 +96,8 @@ router.patch('/drafts/:id/sepidar', authorize(p.taxUpdate), async (req, res) => 
     throw new InputError('وضعیت ارسال نامعتبر است.');
   if (await TaxSubmission.exists({ companyId, invoice: req.params.id }))
     return res.status(409).json({ message: 'برای این سند سابقه ارسال از نیما ثبت شده است.' });
-  const updated = await TaxInvoice.findOneAndUpdate({
+  const Model = await ManualInvoice.exists({companyId,_id:req.params.id}) ? ManualInvoice : TaxInvoice;
+  const updated = await Model.findOneAndUpdate({
     _id: req.params.id, companyId, status: 'draft',
     sentViaSepidar: marked ? { $ne: true } : true,
   }, {
@@ -86,10 +110,13 @@ router.patch('/drafts/:id/sepidar', authorize(p.taxUpdate), async (req, res) => 
 
 router.get('/drafts/:number', async (req, res) => {
   const companyId = res.locals.taxCompany;
-  const draft = await TaxInvoice.findOne({ companyId, number: normalizeDigits(req.params.number).trim() }).lean();
+  const number = normalizeDigits(req.params.number).trim().toUpperCase();
+  const Model = number.startsWith('M-') ? ManualInvoice : TaxInvoice;
+  const draft = await Model.findOne({ companyId, number }).lean();
   if (!draft) return res.status(404).json({ message: 'پیش‌نویس پیدا نشد.' });
   const history = await TaxSubmission.find({ companyId, invoice: draft._id }).sort({ createdAt: -1 })
     .select('createdAt updatedAt status reference errorCode uid +events').lean();
+  if (draft.source === 'manual') return res.json({draft,history,cancelled:false});
   const bill = await Bill.findById(draft.bill).select('status settledBy').lean();
   res.json({ draft, history, cancelled: !bill || bill.status === 'cancelled' || !!bill.settledBy });
 });

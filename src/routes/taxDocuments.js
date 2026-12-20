@@ -1,3 +1,4 @@
+import taxNumbers from './taxNumbers.js';
 import { Router } from 'express';
 import { createHash } from 'node:crypto';
 import Bill from '../models/Bill.js';
@@ -18,6 +19,7 @@ router.use(async (req, res, next) => {
   next();
 });
 
+router.use('/numbers/:memory', taxNumbers);
 router.get('/', async (req, res) => {
   const companyId = res.locals.taxCompany;
   const [services, products, drafts] = await Promise.all([

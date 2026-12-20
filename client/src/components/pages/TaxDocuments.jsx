@@ -40,9 +40,21 @@ export default function TaxDocuments({ companyId }) {
   function preview(version) {
     run(async () => {
       show(null);
-      const result = await api(url + '/drafts', { method: 'POST', body: { number, version } });
+      const result = await api(url + '/drafts', { method: 'POST', body: { number, version, sentViaSepidar: version ? !!view.draft.sentViaSepidar : false } });
       show(result);
-      if (version) { notify('پیش‌نویس ذخیره شد. صورتحساب ارسال نشده است.'); reload(); }
+      if (version) { notify('پیش‌نویس ذخیره شد. نیما ارسالی انجام نداد.'); reload(); }
+    });
+  }
+  function changeSepidar(sentViaSepidar) {
+    const update = () => show({ ...view, draft: { ...draft, sentViaSepidar } });
+    if (view.version) return update();
+    run(async () => {
+      await api(url + '/drafts/' + draft._id + '/sepidar', {
+        method: 'PATCH', body: { sentViaSepidar },
+      });
+      update();
+      notify('وضعیت ارسال از سپیدار ذخیره شد.');
+      reload();
     });
   }
   function openBill(value) {
@@ -96,14 +108,20 @@ export default function TaxDocuments({ companyId }) {
       </table></div>
       <p>پایه {money(draft.subtotal)} · مالیات {money(draft.tax)} · جمع {money(draft.total)} ریال</p>
       {draft.lines.some(l => l.rounding) && <p>اختلاف گرد کردن یک ریال در آبونمان طبق قبض حفظ شد.</p>}
+      <label className="flex items-center gap-2 rounded-md border p-3">
+        <input type="checkbox" className="size-4" checked={!!draft.sentViaSepidar}
+          onChange={e => changeSepidar(e.target.checked)} />
+        این صورتحساب از سپیدار ارسال شده است
+      </label>
+      {draft.sentViaSepidar && <p>طبق اعلام کاربر، از ارسال مجدد در نیما کنار گذاشته می‌شود.</p>}
       {view.version && <Button onClick={() => preview(view.version)}>ذخیره پیش‌نویس بدون ارسال</Button>}
-      {view.history && <p>سوابق ارسال · {view.history.length ? view.history.length : 'ارسالی ثبت نشده است'}</p>}
+      {view.history && <p>سوابق ارسال از نیما · {view.history.length ? view.history.length : 'ارسالی ثبت نشده است'}</p>}
       {view.history?.map(h => <p key={h._id}>{new Date(h.createdAt).toLocaleString('fa-IR')} · {statuses[h.status]} {h.reference} {h.errorCode}</p>)}
     </article>}
     <details><summary className="cursor-pointer">آخرین پیش‌نویس‌ها (حداکثر ۲۰ مورد)</summary>
       {!data.drafts.length && <p>پیش‌نویسی ذخیره نشده است.</p>}
       {data.drafts.map(d => <button type="button" className="block w-full border-t py-2 text-right hover:underline" key={d._id}
-        onClick={() => openBill(d.number)}><bdi>{d.number}</bdi> · {d.buyer} · {money(d.total)} ریال</button>)}
+        onClick={() => openBill(d.number)}><bdi>{d.number}</bdi> · {d.buyer} · {money(d.total)} ریال {d.sentViaSepidar && <strong>· ارسال از سپیدار</strong>}</button>)}
     </details>
   </fieldset>;
 }

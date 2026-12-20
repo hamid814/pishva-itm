@@ -1,3 +1,4 @@
+import { taxError } from '@/lib/taxAccess';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -8,16 +9,17 @@ const money = v => v.toLocaleString('fa-IR');
 const statuses = { pending: 'در انتظار', accepted: 'پذیرفته شده', rejected: 'رد شده', unknown: 'نامشخص' };
 const load = (url, signal) => api(url, { signal, cache: 'no-store' });
 
-export default function TaxDocuments({ companyId }) {
+export default function TaxDocuments({ companyId, access, products = false, initial = "", onChange }) {
   const url = '/tax-documents/' + companyId;
-  const { data, error, reload } = useRequest(load, url);
+  const { data, error, reload } = useRequest(load, initial ? url + '/drafts/' + encodeURIComponent(initial) : url);
   const [service, choose] = useState('');
   const [number, setNumber] = useState('');
   const [view, show] = useState(null);
   const [message, notify] = useState('');
   const [busy, setBusy] = useState(false);
-  const current = data?.products.find(p => p.service === service);
-  const draft = view?.draft;
+  const current = data?.products?.find(p => p.service === service);
+  const shown = view ?? (initial ? data : null);
+  const draft = shown?.draft;
 
   async function run(task) {
     notify('');
@@ -40,21 +42,21 @@ export default function TaxDocuments({ companyId }) {
   function preview(version) {
     run(async () => {
       show(null);
-      const result = await api(url + '/drafts', { method: 'POST', body: { number, version, sentViaSepidar: version ? !!view.draft.sentViaSepidar : false } });
+      const result = await api(url + '/drafts', { method: 'POST', body: { number, version, sentViaSepidar: version ? !!shown.draft.sentViaSepidar : false } });
       show(result);
-      if (version) { notify('پیش‌نویس ذخیره شد. نیما ارسالی انجام نداد.'); reload(); }
+      if (version) { notify('پیش‌نویس ذخیره شد. نیما ارسالی انجام نداد.'); onChange?.(); }
     });
   }
   function changeSepidar(sentViaSepidar) {
-    const update = () => show({ ...view, draft: { ...draft, sentViaSepidar } });
-    if (view.version) return update();
+    const update = () => show({ ...shown, draft: { ...draft, sentViaSepidar } });
+    if (shown.version) return update();
     run(async () => {
       await api(url + '/drafts/' + draft._id + '/sepidar', {
         method: 'PATCH', body: { sentViaSepidar },
       });
       update();
       notify('وضعیت ارسال از سپیدار ذخیره شد.');
-      reload();
+      onChange?.();
     });
   }
   function openBill(value) {
@@ -67,7 +69,8 @@ export default function TaxDocuments({ companyId }) {
   if (error) return <p role="alert">{error} <Button onClick={reload}>تلاش مجدد</Button></p>;
   if (!data) return <p>در حال دریافت فهرست خدمات…</p>;
   return <fieldset disabled={busy} className="space-y-4 rounded-xl border bg-card p-4 leading-7">
-    <legend className="px-2 font-bold">کالا و خدمات مالیاتی و پیش‌نویس‌ها</legend>
+    <legend className="px-2 font-bold">{products ? 'ارتباط خدمات نیما با شناسه مالیاتی' : initial ? 'جزئیات صورتحساب' : 'ساخت پیش‌نویس'}</legend>
+    {products && <>
     <p>شناسه و نرخ هر خدمت را با <a className="underline" href="https://stuffid.tax.gov.ir/" target="_blank" rel="noreferrer">مرجع کالا و خدمات</a> تطبیق دهید. ذخیره در نیما به معنی تأیید سازمان نیست.</p>
     <label className="block">خدمت نیما
       <select className="block w-full rounded-md border bg-background p-2" value={service}
@@ -79,14 +82,15 @@ export default function TaxDocuments({ companyId }) {
         })}
       </select>
     </label>
-    {service && <form key={service + JSON.stringify(current)} onSubmit={saveProduct} className="grid gap-3 sm:grid-cols-3">
-      <label>شناسه ۱۳ رقمی<Input dir="ltr" name="sstid" required maxLength={13} inputMode="numeric" defaultValue={current?.sstid} /></label>
-      <label>کد واحد (اختیاری)<Input dir="ltr" name="mu" inputMode="numeric" maxLength={8} defaultValue={current?.mu} /></label>
-      <label>نرخ ارزش افزوده (%)<Input dir="ltr" required name="rate" inputMode="decimal" defaultValue={current ? current.basisPoints / 100 : ''} /></label>
-      <label><input type="checkbox" name="active" defaultChecked={current?.active ?? true} /> فعال برای پیش‌نویس</label>
-      <Button type="submit">ذخیره تنظیمات خدمت</Button>
+    {service && <form key={service + JSON.stringify(current)} onSubmit={access.products ? saveProduct : e => e.preventDefault()} className="grid gap-3 sm:grid-cols-3">
+      <label>شناسه ۱۳ رقمی<Input disabled={!access.products} dir="ltr" name="sstid" required maxLength={13} inputMode="numeric" defaultValue={current?.sstid} /></label>
+      <label>کد واحد (اختیاری)<Input disabled={!access.products} dir="ltr" name="mu" inputMode="numeric" maxLength={8} defaultValue={current?.mu} /></label>
+      <label>نرخ ارزش افزوده (%)<Input disabled={!access.products} dir="ltr" required name="rate" inputMode="decimal" defaultValue={current ? current.basisPoints / 100 : ''} /></label>
+      <label><input type="checkbox" disabled={!access.products} name="active" defaultChecked={current?.active ?? true} /> فعال برای پیش‌نویس</label>
+      {access.products && <Button type="submit">ذخیره تنظیمات خدمت</Button>}
     </form>}
-    <div className="space-y-2 border-t pt-3">
+    </>}
+    {!products && !initial && <div className="space-y-2 border-t pt-3">
       <h3 className="font-bold">پیش‌نویس از روی قبض صادرشده</h3>
       <label>شماره قبض<Input dir="ltr" className="max-w-xs" value={number} maxLength={40}
         onChange={e => { setNumber(e.target.value); show(null); notify(''); }} /></label>
@@ -94,11 +98,11 @@ export default function TaxDocuments({ companyId }) {
         <Button type="button" disabled={!number.trim()} onClick={() => preview()}>پیش‌نمایش</Button>
         <Button type="button" variant="outline" disabled={!number.trim()} onClick={() => openBill(number)}>بازیابی پیش‌نویس</Button>
       </div>
-    </div>
+    </div>}
     <p role="status">{busy ? 'در حال بررسی…' : message}</p>
     {draft && <article className="space-y-2 rounded-lg border p-3">
-      <strong>{view.version ? 'پیش‌نمایش' : 'پیش‌نویس ذخیره‌شده'} · {draft.buyer} · <bdi>{draft.number}</bdi> · <bdi>{draft.issuedOn}</bdi></strong>
-      {view.cancelled && <p role="alert">قبض مبنا دیگر معتبر نیست یا تسویه اصلاحی دارد.</p>}
+      <strong>{shown.version ? 'پیش‌نمایش' : 'پیش‌نویس ذخیره‌شده'} · {draft.buyer} · <bdi>{draft.number}</bdi> · <bdi>{draft.issuedOn}</bdi></strong>
+      {shown.cancelled && <p role="alert">قبض مبنا دیگر معتبر نیست یا تسویه اصلاحی دارد.</p>}
       <div className="overflow-auto"><table className="w-full whitespace-nowrap text-right [&_td]:p-2 [&_th]:p-2">
         <thead><tr>{['خدمت','شناسه','مقدار','مبلغ پایه','درصد','مالیات','جمع ریال'].map(h => <th key={h}>{h}</th>)}</tr></thead>
         <tbody>{draft.lines.map((l,i) => <tr key={i} className="border-t">
@@ -109,26 +113,26 @@ export default function TaxDocuments({ companyId }) {
       <p>پایه {money(draft.subtotal)} · مالیات {money(draft.tax)} · جمع {money(draft.total)} ریال</p>
       {draft.lines.some(l => l.rounding) && <p>اختلاف گرد کردن یک ریال در آبونمان طبق قبض حفظ شد.</p>}
       <label className="flex items-center gap-2 rounded-md border p-3">
-        <input type="checkbox" className="size-4" checked={!!draft.sentViaSepidar}
+        <input type="checkbox" className="size-4" disabled={!!shown.history?.length || (!shown.version && !access.update)} checked={!!draft.sentViaSepidar}
           onChange={e => changeSepidar(e.target.checked)} />
         این صورتحساب از سپیدار ارسال شده است
       </label>
       {draft.sentViaSepidar && <p>طبق اعلام کاربر، از ارسال مجدد در نیما کنار گذاشته می‌شود.</p>}
-      {view.version && <Button onClick={() => preview(view.version)}>ذخیره پیش‌نویس بدون ارسال</Button>}
-      {draft._id && !draft.sentViaSepidar && !view.cancelled &&
-        <NumberPreview key={draft._id} url={url} id={draft._id} />}
-      {view.history && <p>سوابق ارسال از نیما · {view.history.length ? view.history.length : 'ارسالی ثبت نشده است'}</p>}
-      {view.history?.map(h => <p key={h._id}>{new Date(h.createdAt).toLocaleString('fa-IR')} · {statuses[h.status]} {h.reference} {h.errorCode}</p>)}
+      {shown.version && <Button onClick={() => preview(shown.version)}>ذخیره پیش‌نویس بدون ارسال</Button>}
+      {access.batch && draft._id && !shown.history?.length && !draft.sentViaSepidar && !shown.cancelled &&
+        <NumberPreview admin={access.admin} key={draft._id} url={url} id={draft._id} />}
+      {shown.history && <p>سوابق ارسال از نیما · {shown.history.length ? shown.history.length : 'ارسالی ثبت نشده است'}</p>}
+      {shown.history?.map(h => <section key={h._id} className="rounded-lg border p-3 break-words">
+        <p>شناسه درخواست <bdi>{h.uid}</bdi> · شماره پیگیری <bdi>{h.reference || '—'}</bdi></p>
+        {(h.events?.length ? h.events : [h]).map((event,i) => <p key={i}>
+          {new Date(event.at ?? h.updatedAt ?? h.createdAt).toLocaleString('fa-IR', { timeZone:'Asia/Tehran' })} · {statuses[event.status]} {event.errorCode} {taxError(event.errorCode)}
+        </p>)}
+      </section>)}
     </article>}
-    <details><summary className="cursor-pointer">آخرین پیش‌نویس‌ها (حداکثر ۲۰ مورد)</summary>
-      {!data.drafts.length && <p>پیش‌نویسی ذخیره نشده است.</p>}
-      {data.drafts.map(d => <button type="button" className="block w-full border-t py-2 text-right hover:underline" key={d._id}
-        onClick={() => openBill(d.number)}><bdi>{d.number}</bdi> · {d.buyer} · {money(d.total)} ریال {d.sentViaSepidar && <strong>· ارسال از سپیدار</strong>}</button>)}
-    </details>
   </fieldset>;
 }
 
-function NumberPreview({ url, id }) {
+function NumberPreview({ url, id, admin }) {
   const [series, setSeries] = useState(null);
   const [example, setExample] = useState(null);
   const [message, setMessage] = useState('');
@@ -144,7 +148,7 @@ function NumberPreview({ url, id }) {
   function refresh() {
     setSeries(null);
     run(async () => {
-      const { memoryId } = await api('/system-settings/tax', { cache: 'no-store' });
+      const { memoryId } = await api('/tax-workspace', { cache: 'no-store' });
       if (!memoryId) throw Error('ابتدا شناسه حافظه مالیاتی را ذخیره کنید.');
       const path = url + '/numbers/' + memoryId;
       const { last } = await api(path, { cache: 'no-store' });
@@ -164,7 +168,7 @@ function NumberPreview({ url, id }) {
     <Button type="button" variant="outline" onClick={refresh}>{series ? 'تازه‌سازی شمارنده' : 'بررسی شماره مالیاتی'}</Button>
     {series && <>
       <p>حافظه <bdi>{series.memoryId}</bdi> · آخرین سریال {series.last === null ? 'تعیین نشده' : money(series.last)}</p>
-      <details key={series.memoryId + ':' + series.last} open={series.last === null}>
+      {admin && <details key={series.memoryId + ':' + series.last} open={series.last === null}>
         <summary className="cursor-pointer">ثبت یا افزایش آخرین سریال حافظه</summary>
         <form className="space-y-2" onSubmit={save}>
           <label>آخرین سریال استفاده‌شده در مبنای ده
@@ -174,7 +178,8 @@ function NumberPreview({ url, id }) {
           <label className="block"><input type="checkbox" required /> آخرین سریال این حافظه را بررسی کرده‌ام.</label>
           <Button type="submit">ذخیره مقدار شمارنده</Button>
         </form>
-      </details>
+      </details>}
+      {!admin && series.last === null && <p>سوپریوزر باید شمارنده حافظه را ثبت کند.</p>}
       {series.last !== null && <Button type="button" onClick={() => run(async () => {
         const data = await api(series.path + '/preview/' + id, { cache: 'no-store' });
         setExample(data);
@@ -256,7 +261,7 @@ function SimulationReport({ data }) {
     <strong>نتیجه شبیه‌سازی محلی · بدون ارسال به سازمان</strong>
     <p>{data.receipt === 'pending' ? 'رسید آزمایشی دریافت شد.' : 'دریافت رسید تأیید نشد.'}
       {' '}استعلام با {data.lookup === 'uid' ? 'شناسه درخواست' : 'شماره پیگیری'} انجام شد.</p>
-    <p>وضعیت آزمایشی · {statuses[data.status]} {data.errorCode && <bdi>{data.errorCode}</bdi>}</p>
+    <p>وضعیت آزمایشی · {statuses[data.status]} {data.errorCode && <span>{data.errorCode} · {taxError(data.errorCode)}</span>}</p>
     <p>این نتیجه در سوابق واقعی ثبت نمی‌شود.</p>
   </section>;
 }

@@ -1,3 +1,4 @@
+import User from '../models/User.js';
 import { manualDraft } from '../services/moadian/manual.js';
 import { visitDate } from '../utils/subscriptionFields.js';
 import { authorize } from '../middlewares/authMiddleware.js';
@@ -46,6 +47,22 @@ router.put('/products/:id', authorize(p.taxProducts), async (req, res) => {
   res.json({ saved: true });
 });
 
+function buyerSnapshot(user) {
+  return { buyer:user.name, buyerId:user.nationalId, naturalOrLegal:user.naturalOrLegal,
+    tinb:user.economicCode || '', bpc:user.postalCode || '' };
+}
+
+router.post('/buyer', authorize(p.taxCreate), async (req, res) => {
+  const nationalId = normalizeDigits(req.body?.nationalId).trim();
+  if (!/^\d{10,11}$/.test(nationalId)) throw new InputError('کد ملی یا شناسه ملی را کامل وارد کنید.');
+  const matches = await User.find({ nationalId, role:'contractor', isActive:true })
+    .select('name nationalId naturalOrLegal economicCode postalCode').limit(2).lean();
+  if (matches.length !== 1) throw new InputError(matches.length
+    ? 'چند طرف قرارداد با این شناسه وجود دارد. اطلاعات را دستی وارد کنید.'
+    : 'طرف قرارداد فعال پیدا نشد. اطلاعات را دستی وارد کنید.');
+  res.json(buyerSnapshot(matches[0]));
+});
+
 router.post('/manual', authorize(p.taxCreate), async (req, res) => {
   const companyId = res.locals.taxCompany;
   const input = req.body ?? {};
@@ -71,13 +88,13 @@ router.post('/drafts', authorize(p.taxCreate), async (req, res) => {
   const companyId = res.locals.taxCompany;
   const number = normalizeDigits(typeof req.body?.number === 'string' ? req.body.number : '').trim();
   if (!number || number.length > 40) throw new InputError('شماره قبض را وارد کنید.');
-  const bill = await Bill.findOne({ number }).populate('contractor', 'name nationalId').lean();
+  const bill = await Bill.findOne({ number }).populate('contractor', 'name nationalId naturalOrLegal economicCode postalCode').lean();
   if (!bill?.contractor) throw new InputError('قبض یا طرف قرارداد پیدا نشد.');
   if (await TaxInvoice.exists({ companyId, bill: bill._id }))
     return res.status(409).json({ message: 'این قبض پیش‌نویس دارد. از فهرست یا جستجوی شماره قبض بازش کنید.' });
   const products = await TaxProduct.find({ companyId, active: true }).sort({ _id: 1 }).lean();
   const draft = { companyId, ...draftFromBill(bill, products), contractor: bill.contractor._id,
-    buyer: bill.contractor.name, buyerId: bill.contractor.nationalId };
+    ...buyerSnapshot(bill.contractor) };
   const version = createHash('sha256').update(JSON.stringify(draft)).digest('hex');
   if (req.body.version === undefined) return res.json({ draft, version });
   if (version !== req.body.version)

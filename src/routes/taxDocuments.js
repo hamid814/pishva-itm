@@ -1,3 +1,6 @@
+import TaxAdjustment from '../models/TaxAdjustment.js';
+import { findDraft } from '../models/TaxDocuments.js';
+import { adjustment } from '../services/moadian/adjustment.js';
 import User from '../models/User.js';
 import { manualDraft } from '../services/moadian/manual.js';
 import { visitDate } from '../utils/subscriptionFields.js';
@@ -106,6 +109,22 @@ router.post('/drafts', authorize(p.taxCreate), async (req, res) => {
   res.status(201).json({ draft: saved, history: [] });
 });
 
+router.post('/drafts/:id/adjustment', authorize(p.taxCreate), async (req, res) => {
+  const companyId = res.locals.taxCompany;
+  const invoice = req.params.id;
+  if (!/^[a-f0-9]{24}$/i.test(invoice)) throw new InputError('سند مبنا معتبر نیست.');
+  const source = await findDraft({ companyId, _id:invoice });
+  if (!source) return res.status(404).json({ message:'سند مبنا پیدا نشد.' });
+  const result = adjustment(source, req.body);
+  const last = await TaxAdjustment.findOne({companyId,invoice}).sort({revision:-1}).lean();
+  const revision = (last?.revision ?? 0) + 1;
+  const version = createHash('sha256').update(JSON.stringify([companyId,invoice,revision,result])).digest('hex');
+  if (req.body.version === undefined) return res.json({result,version});
+  if (req.body.version !== version) return res.status(409).json({message:'پیش‌نویس تغییر کرده است. دوباره بررسی کنید.'});
+  const saved = await TaxAdjustment.create({companyId,invoice,revision,...result,createdBy:req.user._id});
+  res.status(201).json({saved});
+});
+
 router.patch('/drafts/:id/sepidar', authorize(p.taxUpdate), async (req, res) => {
   const companyId = res.locals.taxCompany;
   const marked = req.body?.sentViaSepidar;
@@ -133,9 +152,10 @@ router.get('/drafts/:number', async (req, res) => {
   if (!draft) return res.status(404).json({ message: 'پیش‌نویس پیدا نشد.' });
   const history = await TaxSubmission.find({ companyId, invoice: draft._id }).sort({ createdAt: -1 })
     .select('createdAt updatedAt status reference errorCode uid +events').lean();
-  if (draft.source === 'manual') return res.json({draft,history,cancelled:false});
+  const proposal = await TaxAdjustment.findOne({companyId,invoice:draft._id}).sort({revision:-1}).lean();
+  if (draft.source === 'manual') return res.json({draft,history,proposal,cancelled:false});
   const bill = await Bill.findById(draft.bill).select('status settledBy').lean();
-  res.json({ draft, history, cancelled: !bill || bill.status === 'cancelled' || !!bill.settledBy });
+  res.json({ draft, history, proposal, cancelled: !bill || bill.status === 'cancelled' || !!bill.settledBy });
 });
 
 router.use((err, req, res, next) => {

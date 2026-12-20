@@ -1,3 +1,4 @@
+import ManualInvoice from './ManualInvoice';
 import { useState } from 'react';
 import { Link, useLocation } from 'wouter';
 import { ReceiptText, RefreshCw, Search, Plus, ChevronLeft, ChevronRight } from 'lucide-react';
@@ -105,27 +106,30 @@ function Documents({ section, company, access }) {
   function apply(values) { setFilters(values); setPage(1); select([]); }
   if (detail !== null) return <div className="space-y-3">
     <Button variant="outline" onClick={() => { open(null); select([]); reload(); }}><ChevronRight />بازگشت به فهرست</Button>
-    <TaxDocuments companyId={company.companyId} access={access} initial={detail}/>
+    {detail === 'manual' && access.create ?
+      <ManualInvoice companyId={company.companyId} saved={open}/> :
+      <TaxDocuments companyId={company.companyId} access={access} initial={detail}/>} 
   </div>;
   return <div className="space-y-4">
     {home && data && <Summary data={data} />}
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h2 className="font-bold">{home ? 'تازه‌ترین صورتحساب‌ها' : queue ? 'کارتابل ارسال آزمایشی' :
         history ? 'آخرین وضعیت ارسال هر سند' : 'فهرست صورتحساب‌ها'}</h2>
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         {home && <Link className="text-primary underline" href="/moadian/invoices">همه اسناد</Link>}
         <Button variant="outline" aria-label="تازه‌سازی" disabled={running} onClick={() => {select([]);reload();}}><RefreshCw /></Button>
-        {section==='invoices' && access.create && <Button onClick={() => open('')}><Plus />پیش‌نویس جدید</Button>}
+        {section==='invoices' && access.create && <><Button variant="outline" onClick={() => open('')}>از روی قبض</Button>
+          <Button onClick={() => open('manual')}><Plus />صورتحساب مستقل</Button></>}
       </div>
     </div>
-    {queue && <p className="text-muted-foreground">فقط پیش‌نویس‌های دارای قبض معتبر و بدون سابقه ارسال نمایش داده می‌شوند. انتخاب‌ها هنگام تغییر صفحه حفظ می‌شوند.</p>}
+    {queue && <p className="text-muted-foreground">فقط اسناد مستقل و پیش‌نویس‌های دارای قبض معتبر که سابقه ارسال ندارند نمایش داده می‌شوند. انتخاب‌ها هنگام تغییر صفحه حفظ می‌شوند.</p>}
     {!home && <form key={JSON.stringify(filters)} onSubmit={e=>{ e.preventDefault(); apply({...empty,...Object.fromEntries(new FormData(e.currentTarget))}); }}>
       <fieldset disabled={running} className="grid items-end gap-3 rounded-xl border bg-card p-3 sm:grid-cols-2 xl:grid-cols-6">
-        <label className="sm:col-span-2">جستجو<Input defaultValue={filters.q} name="q" maxLength={100} placeholder="خریدار، شماره قبض، پیگیری یا کد خطا" /></label>
+        <label className="sm:col-span-2">جستجو<Input defaultValue={filters.q} name="q" maxLength={100} placeholder="خریدار، شماره سند، پیگیری یا کد خطا" /></label>
         {!queue && <label>وضعیت<select defaultValue={filters.status} name="status" className="block h-9 w-full rounded-md border bg-background px-2">
           <option value="">همه وضعیت‌ها</option>{Object.entries(labels).filter(([k])=>!history || ['pending','accepted','rejected','unknown'].includes(k))
             .map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>}
-        {['from','to'].map((k,i)=><label key={k}>{i?'تا تاریخ قبض':'از تاریخ قبض'}<Input dir="ltr" name={k} defaultValue={filters[k]} placeholder="۱۴۰۵/۰۱/۰۱" maxLength={10} /></label>)}
+        {['from','to'].map((k,i)=><label key={k}>{i?'تا تاریخ سند':'از تاریخ سند'}<Input dir="ltr" name={k} defaultValue={filters[k]} placeholder="۱۴۰۵/۰۱/۰۱" maxLength={10} /></label>)}
         <div className="flex gap-1"><Button type="submit" aria-label="جستجو"><Search /></Button>
           <Button type="button" variant="outline" onClick={e=>{ e.currentTarget.form?.reset(); apply(empty); }}>پاک کردن</Button></div>
       </fieldset>
@@ -137,13 +141,13 @@ function Documents({ section, company, access }) {
           <thead className="bg-muted/60 text-xs text-muted-foreground"><tr>
             {queue && <th><input type="checkbox" aria-label="انتخاب صفحه" disabled={running || !rows.length}
               checked={!!all} onChange={()=>select(old=>[...old.filter(x=>!rows.some(r=>r._id===x._id)),...(all?[]:rows)])}/></th>}
-            <th>شماره قبض</th><th>خریدار</th><th>تاریخ قبض</th><th>مبلغ (ریال)</th><th>وضعیت</th>
+            <th>شماره سند</th><th>خریدار</th><th>تاریخ سند</th><th>مبلغ (ریال)</th><th>وضعیت</th>
             {history && <><th>آخرین رویداد</th><th>شماره پیگیری</th></>}<th>عملیات</th>
           </tr></thead>
           <tbody>{rows.map(row=><tr key={row._id} className="border-t hover:bg-muted/40">
             {queue && <td><input aria-label={'انتخاب ' + row.number} type="checkbox" disabled={running}
               checked={selection.some(x=>x._id===row._id)} onChange={e=>select(e.target.checked?[...selection,row]:selection.filter(x=>x._id!==row._id))}/></td>}
-            <td><bdi>{row.number}</bdi></td><td>{row.buyer}</td><td><bdi>{row.issuedOn}</bdi></td><td>{fmt(row.total)}</td>
+            <td><bdi>{row.number}</bdi>{row.source==='manual' && <span className="mr-2 text-xs text-teal-700 dark:text-teal-300">مستقل</span>}</td><td>{row.buyer}</td><td><bdi>{row.issuedOn}</bdi></td><td>{fmt(row.total)}</td>
             <td><span className={'ml-2 inline-block size-2 rounded-full '+colors[row.state]} />{labels[row.state]}
               {row.attempt?.errorCode && <p className="max-w-60 whitespace-normal text-xs leading-5 text-destructive">{row.attempt.errorCode} · {taxError(row.attempt.errorCode)}</p>}</td>
             {history && <><td>{new Date(row.attempt.updatedAt).toLocaleString('fa-IR',{timeZone:'Asia/Tehran'})}</td><td><bdi>{row.attempt.reference || '—'}</bdi></td></>}

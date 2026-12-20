@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
 const modules = {
+  tax: 'سامانه مؤدیان',
   contracts: 'قراردادها',
   companyAccounts: 'حساب‌های شرکت',
   users: 'کاربران', contractors: 'طرف‌های قرارداد', 'water.subscriptions': 'اشتراک آب',
@@ -15,6 +16,7 @@ const modules = {
 const columns = { read: 'مشاهده', create: 'ایجاد', update: 'ویرایش' };
 const manageColumn = { 'water.tariffs': 'create', 'water.settings': 'update' };
 const extra = {
+  products: 'مدیریت خدمات مالیاتی', batch: 'کارتابل و آزمون گروهی',
   delete: 'حذف انشعاب',
   'events.create': 'ثبت رویداد', 'connection.update': 'تغییر اتصال',
   updateOwn: 'ویرایش قرائت خود', estimate: 'برآورد', review: 'بررسی',
@@ -92,7 +94,7 @@ export default function Roles() {
     const checked = draft.permissions.includes(key);
     return <label key={key} className="inline-flex items-center gap-2 py-1" title={key}>
       <input type="checkbox" className="size-4 accent-blue-600" aria-label={key}
-        disabled={key === 'water.subscriptions.delete' || !user.permissions.includes(key)} checked={checked}
+        disabled={key === 'water.subscriptions.delete' || (!key.startsWith('tax.') && !user.permissions.includes(key))} checked={checked}
         onChange={() => change({ permissions: checked
           ? draft.permissions.filter(p => p !== key) : [...draft.permissions, key] })} />
       {key === 'contracts.delete' ? 'حذف قرارداد' : label}
@@ -152,6 +154,7 @@ export default function Roles() {
             </table>
           </div>
         </fieldset>
+        <p className="text-xs leading-6 text-muted-foreground">برای دسترسی به مؤدیان، مشاهده را هم فعال کنید. ویرایش برای تغییر وضعیت سپیدار است. تنظیمات اتصال فقط در اختیار سوپریوزر است.</p>
         <p className="text-xs leading-6 text-muted-foreground">
           {locked ? 'نقش سوپریوزر فقط خواندنی است.' : 'غیرفعال کردن نقش، مجوزهای آن را از همه کاربران این نقش می‌گیرد. مجوزهای سایر نقش‌ها باقی می‌مانند.'}
           {' '}عملیات وابسته به کد نقش مانند برخی امور مالی در این جدول قابل تغییر نیستند.

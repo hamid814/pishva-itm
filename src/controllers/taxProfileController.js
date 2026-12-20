@@ -1,3 +1,4 @@
+import { preflight } from '../services/moadian/preflight.js';
 import { X509Certificate } from 'node:crypto';
 import TaxProfile from '../models/TaxProfile.js';
 import SystemSettings from '../models/SystemSettings.js';
@@ -26,6 +27,13 @@ export async function taxProfile(req, res) {
   let profile = await TaxProfile.findById(id).lean();
   if (req.method !== 'GET') {
     const body = req.body;
+    if (req.method === 'POST' && body?.mode === 'preflight' && body.companyId === id &&
+        Object.keys(body).length === 2) {
+      return res.json(await preflight({
+        privateKey, certificate, publicKey:pem(process.env.MOADIAN_PUBLIC_KEY_PEM),
+        passphrase:process.env.MOADIAN_KEY_PASSPHRASE,
+      }));
+    }
     if (body?.companyId !== id || typeof body.memoryId !== 'string' ||
         Object.keys(body).some(k => !['companyId','memoryId'].includes(k)))
       return res.status(400).json({ message: 'اطلاعات شرکت را دوباره بارگیری کنید.' });

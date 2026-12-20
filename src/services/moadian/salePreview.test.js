@@ -1,3 +1,5 @@
+import { checkEnvelope } from './envelopeCheck.js';
+import { sealInvoice } from './invoiceEnvelope.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { previewSale } from './salePreview.js';
@@ -53,4 +55,16 @@ test('fail closed on changed buyer, amount, settlement, unconfirmed cheque and p
     change(x);
     assert.throws(()=>previewSale(x));
   }
+});
+
+test('local JWS/JWE check preserves Persian invoice and returns no secrets or signed packet', async () => {
+  const { invoice } = previewSale(example(5500));
+  const before = JSON.stringify(invoice);
+  assert.deepEqual(await checkEnvelope(invoice), { localOnly: true, verified: true });
+  assert.equal(JSON.stringify(invoice), before);
+});
+
+test('reject incomplete payload and do not accept arbitrary key material', () => {
+  assert.throws(() => sealInvoice({}, {}, {}), /Incomplete invoice/);
+  assert.throws(() => sealInvoice(previewSale(example(0)).invoice, { certificate: 'invalid' }, {}));
 });

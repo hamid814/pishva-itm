@@ -2,27 +2,28 @@
 import { createPrivateKey, sign, X509Certificate } from 'node:crypto';
 
 const base = 'https://tp.tax.gov.ir/requestsmanager/api/v2/';
-export function createMoadianReader({ clientId, certificate, privateKey, passphrase }, request = fetch) {
+function session({ clientId, certificate, privateKey, passphrase }, request) {
   if (!/^[A-Z0-9]{6}$/.test(clientId ?? '')) throw new Error('Invalid fiscal ID');
   const cert = new X509Certificate(certificate);
   const key = createPrivateKey({ key: privateKey, passphrase });
   if (key.asymmetricKeyType !== 'rsa' || !cert.checkPrivateKey(key))
     throw new Error('Expected matching RSA credentials');
 
-  async function get(resource, token) {
+  async function get(resource, token, body) {
     const headers = { Accept: 'application/json' };
     if (token) headers.Authorization = 'Bearer ' + token;
     const res = await request(base + resource, {
-      method: 'GET', headers, redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(12000),
+      method: body ? 'POST' : 'GET', headers: body ? { ...headers, 'Content-Type': 'application/json' } : headers,
+      ...(body && { body: JSON.stringify(body) }), redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(12000),
     });
     if (!res.ok) throw new Error(resource + ' HTTP ' + res.status);
     const data = await res.json();
-    if (!data || typeof data !== 'object' || Array.isArray(data) || data.errors?.length)
+    if (!data || typeof data !== 'object' || Array.isArray(data) !== resource.startsWith('inquiry-by-') || data.errors?.length)
       throw new Error('Invalid ' + resource + ' response');
     return data;
   }
 
-  async function authenticated(resource) {
+  async function authenticated(resource, packet) {
     const now = Date.now();
     if (now < Date.parse(cert.validFrom) || now >= Date.parse(cert.validTo))
       throw new Error('Certificate outside validity period');
@@ -35,9 +36,15 @@ export function createMoadianReader({ clientId, certificate, privateKey, passphr
     });
     const body = header + '.' + encode({ nonce, clientId });
     const signature = sign('RSA-SHA256', Buffer.from(body), key).toString('base64url');
-    return get(resource, body + '.' + signature);
+    return get(resource, body + '.' + signature, packet);
   }
 
+  return authenticated;
+}
+
+export function createMoadianReader(config, request = fetch) {
+  const { clientId } = config;
+  const authenticated = session(config, request);
   return {
     async serverInformation() {
       const info = await authenticated('server-information');
@@ -51,6 +58,26 @@ export function createMoadianReader({ clientId, certificate, privateKey, passphr
       if (info.nameTrade !== clientId || !info.fiscalStatus)
         throw new Error('Invalid fiscal information');
       return info;
+    },
+  };
+}
+
+// No default network transport for invoice requests.
+export function createDeliveryClient(config, transport) {
+  if (typeof transport !== 'function' || transport === globalThis.fetch)
+    throw Error('Live submission disabled');
+  const authenticated = session(config, transport);
+  return {
+    memory: config.clientId,
+    send: packet => authenticated('invoice', [packet]),
+    inquire({ reference, uid, startedAt }) {
+      const params = new URLSearchParams(reference ? { referenceIds: reference } :
+        { uidList: uid, fiscalId: config.clientId });
+      if (Date.now() - startedAt >= 23 * 3600000) {
+        params.set('start', new Date(startedAt - 60000).toISOString());
+        params.set('end', new Date(startedAt + 86340000).toISOString());
+      }
+      return authenticated((reference ? 'inquiry-by-reference-id?' : 'inquiry-by-uid?') + params);
     },
   };
 }

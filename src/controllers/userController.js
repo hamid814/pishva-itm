@@ -189,6 +189,8 @@ export const createUser = async (req, res) => {
     }
 
     const userData = {
+      economicCode: req.body.economicCode,
+      postalCode: req.body.postalCode,
       name,
       otherNames,
       title,
@@ -488,6 +490,8 @@ export const updateUser = async (req, res) => {
       return res.status(400).json({ ok: false, message: 'شماره قرارداد قابل تغییر نیست.' });
     }
     const commonFields = {
+      economicCode: req.body.economicCode,
+      postalCode: req.body.postalCode,
       name,
       otherNames,
       title,

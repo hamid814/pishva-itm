@@ -1,4 +1,7 @@
 node_modules
-config
+/config/*
+!/config/db.js
 *.env
+.env.*
+!.env.example
 # client

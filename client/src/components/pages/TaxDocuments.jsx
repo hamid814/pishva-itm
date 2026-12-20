@@ -135,6 +135,8 @@ export default function TaxDocuments({ companyId, access, products = false, init
           {new Date(event.at ?? h.updatedAt ?? h.createdAt).toLocaleString('fa-IR', { timeZone:'Asia/Tehran' })} · {statuses[event.status]} {event.errorCode} {taxError(event.errorCode)}
         </p>)}
       </section>)}
+      {draft._id && <Adjustment key={draft._id} draft={draft} initial={shown.proposal}
+        url={url} canCreate={access.create} />}
     </article>}
   </fieldset>;
 }
@@ -273,4 +275,65 @@ function SimulationReport({ data }) {
     <p>وضعیت آزمایشی · {statuses[data.status]} {data.errorCode && <span>{data.errorCode} · {taxError(data.errorCode)}</span>}</p>
     <p>این نتیجه در سوابق واقعی ثبت نمی‌شود.</p>
   </section>;
+}
+
+const kinds = { correct:'اصلاحی', cancel:'ابطالی', return:'برگشت از فروش' };
+
+function Adjustment({ draft, initial, url, canCreate }) {
+  const [kind, choose] = useState('correct');
+  const [saved, setSaved] = useState(initial);
+  const [preview, show] = useState(null);
+  const [busy, lock] = useState(false);
+  const [error, notify] = useState('');
+  async function submit(e) {
+    e.preventDefault();
+    if (busy) return;
+    const values = new FormData(e.currentTarget);
+    const rows = draft.lines.map((_,i)=>({quantity:values.get('qty'+i), rate:values.get('rate'+i)}));
+    const save = e.nativeEvent.submitter?.value === 'save';
+    if (save && !preview) return;
+    lock(true);
+    notify('');
+    try {
+      const result = await api(url+'/drafts/'+draft._id+'/adjustment', {method:'POST',
+        body:{kind,rows,reason:values.get('reason'),version:save ? preview.version : undefined}});
+      if (save) { setSaved(result.saved); show(null); }
+      else show(result);
+    } catch (err) { notify(err.message); show(null); }
+    finally { lock(false); }
+  }
+  function summary(item) {
+    return <div className="space-y-1 rounded-lg bg-muted p-3">
+      <strong>{kinds[item.kind]} · {item.reason}</strong>
+      {item.lines.map(row=><p key={row.index}>{draft.lines[row.index].title} · {row.quantity} × {money(row.rate)} · با مالیات {money(row.total)} ریال</p>)}
+      <p>مالیات {money(item.tax)} · جمع جدید {money(item.total)} · تغییر نسبت به مبنا <bdi>{money(item.total-draft.total)}</bdi> ریال</p>
+    </div>;
+  }
+  if (!canCreate && !saved) return null;
+  return <details className="space-y-3 rounded-lg border p-3">
+    <summary className="cursor-pointer">اصلاح، ابطال و برگشت از فروش {saved && '· نسخه '+saved.revision}</summary>
+    <p>پیش‌نویس داخلی است. سند اصلی و مانده حساب تغییر نمی‌کنند و ارسالی انجام نمی‌شود.</p>
+    {saved && <div role="status">آخرین نسخه ذخیره‌شده {summary(saved)}</div>}
+    {canCreate && <form onSubmit={submit} onChange={()=>{show(null);notify('');}}>
+      <fieldset disabled={busy} className="space-y-3">
+        <label>نسخه جدید بر اساس سند اصلی
+          <select className="mx-2 rounded border bg-background p-2" value={kind} onChange={e=>choose(e.target.value)}>
+            {Object.entries(kinds).map(([id,title])=><option key={id} value={id}>{title}</option>)}
+          </select>
+        </label>
+        {kind!=='cancel' && draft.lines.map((row,i)=><div key={kind+i} className="grid items-end gap-2 sm:grid-cols-3">
+          <span>{row.title} · مقدار اولیه {row.quantity}</span>
+          <label>{kind==='return'?'مقدار باقی‌مانده':'مقدار جدید'}
+            <Input required dir="ltr" inputMode="decimal" name={'qty'+i} defaultValue={row.quantity}/></label>
+          <label>نرخ واحد (ریال)<Input required dir="ltr" inputMode="numeric" name={'rate'+i}
+            readOnly={kind==='return'} defaultValue={row.rate}/></label>
+        </div>)}
+        <label>علت تغییر<Input name="reason" maxLength={500} required /></label>
+        {error && <p role="alert">{error}</p>}
+        {preview && summary(preview.result)}
+        <Button type="submit" value="preview" variant="outline">پیش‌نمایش</Button>
+        {preview && <Button type="submit" value="save">ذخیره نسخه داخلی</Button>}
+      </fieldset>
+    </form>}
+  </details>;
 }

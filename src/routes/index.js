@@ -1,3 +1,4 @@
+import { taxProfile } from '../controllers/taxProfileController.js';
 import { getSettings, saveSettings, saveCompany, superuserOnly } from '../controllers/systemSettingsController.js';
 import { listAccounts, listCompanyAccounts, saveAccount } from '../controllers/bankAccountController.js';
 import { paymentAccess, paymentOptions, createPayment, reviewPayment, listPayments } from '../controllers/paymentController.js';
@@ -49,6 +50,9 @@ router.get('/bank-accounts/company', protect, requirePasswordChanged, authorize(
 router.get('/bank-accounts', protect, requirePasswordChanged, superuserOnly, listAccounts);
 router.post('/bank-accounts', protect, requirePasswordChanged, superuserOnly, saveAccount);
 router.put('/bank-accounts/:id', protect, requirePasswordChanged, superuserOnly, saveAccount);
+router.route('/system-settings/tax')
+  .all(protect, requirePasswordChanged, superuserOnly)
+  .get(taxProfile).put(taxProfile).post(taxProfile);
 router.get('/system-settings', protect, requirePasswordChanged, superuserOnly, getSettings);
 router.put('/system-settings', protect, requirePasswordChanged, superuserOnly, saveSettings);
 router.put('/system-settings/company', protect, requirePasswordChanged, superuserOnly, saveCompany);

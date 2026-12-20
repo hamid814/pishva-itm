@@ -1,3 +1,4 @@
+import { checkEnvelope } from '../services/moadian/envelopeCheck.js';
 import Payment from '../models/Payment.js';
 import User from '../models/User.js';
 import SystemSettings from '../models/SystemSettings.js';
@@ -87,8 +88,17 @@ router.post('/sale-preview/:id', async (req, res) => {
       .select('contractor allocations status method amount tracking cheques.status operation._id').sort({ _id: 1 }).lean(),
   ]);
   if (!row) return res.status(409).json({ message: 'شمارنده حافظه تنظیم نشده است.' });
-  res.json(previewSale({ draft, seller: settings?.company, bill, buyer, records, input: req.body ?? {},
-    memory, serial: row.last + 1, now: Date.now() }));
+  const result = previewSale({ draft, seller: settings?.company, bill, buyer, records, input: req.body ?? {},
+    memory, serial: row.last + 1, now: Date.now() });
+  if (req.body?.checkEnvelope === true) {
+    try {
+      result.envelopeCheck = await checkEnvelope(result.invoice);
+    } catch {
+      // Never forward child-process errors or OpenSSL stdout.
+      result.envelopeCheck = { localOnly: true, verified: false };
+    }
+  }
+  res.json(result);
 });
 
 router.use((err, req, res, next) => {

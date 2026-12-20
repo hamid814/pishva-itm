@@ -8,7 +8,7 @@ import { previewSale } from '../services/moadian/salePreview.js';
 import { Router } from 'express';
 import mongoose from 'mongoose';
 import TaxProfile from '../models/TaxProfile.js';
-import { TaxInvoice } from '../models/TaxDocuments.js';
+import { findDraft } from '../models/TaxDocuments.js';
 import Bill from '../models/Bill.js';
 import { normalizeDigits } from '../utils/normalize.js';
 import { MAX_SERIAL, makeTaxId, parseLastSerial } from '../services/moadian/taxId.js';
@@ -67,9 +67,9 @@ router.get('/preview/:id', async (req, res) => {
   if (!/^[a-f0-9]{24}$/i.test(req.params.id)) return res.sendStatus(400);
   if (await TaxSubmission.exists({ companyId, invoice: req.params.id }))
     return res.status(409).json({ message: 'این سند سابقه ارسال دارد.' });
-  const draft = await TaxInvoice.findOne({ _id: req.params.id, companyId, status: 'draft',
-    sentViaSepidar: { $ne: true } }).lean();
-  if (!draft || !await Bill.exists({ _id: draft.bill, status: { $in: ['issued','partial','paid'] },
+  const draft = await findDraft({ _id: req.params.id, companyId, status: 'draft',
+    sentViaSepidar: { $ne: true } });
+  if (!draft || draft.source !== 'manual' && !await Bill.exists({ _id: draft.bill, status: { $in: ['issued','partial','paid'] },
     settledBy: null, settlementOf: null }))
     return res.status(409).json({ message: 'وضعیت قبض یا ارسال قبلی اجازه شماره‌گذاری نمی‌دهد.' });
   const row = await Counter.findOne({ _id: memory, companyId }).lean();
@@ -82,15 +82,16 @@ router.post('/sale-preview/:id', async (req, res) => {
   if (!/^[a-f0-9]{24}$/i.test(req.params.id)) return res.sendStatus(400);
   if (await TaxSubmission.exists({ companyId, invoice: req.params.id }))
     return res.status(409).json({ message: 'این سند سابقه ارسال دارد.' });
-  const draft = await TaxInvoice.findOne({ _id: req.params.id, companyId, status: 'draft',
-    sentViaSepidar: { $ne: true } }).lean();
+  const draft = await findDraft({ _id: req.params.id, companyId, status: 'draft',
+    sentViaSepidar: { $ne: true } });
   if (!draft) return res.status(409).json({ message: 'وضعیت ارسال پیش‌نویس را بررسی کنید.' });
+  const manual = draft.source === 'manual';
   const [row, settings, bill, buyer, records] = await Promise.all([
     Counter.findOne({ _id: memory, companyId }).lean(),
     SystemSettings.findById('system').select('company').lean(),
-    Bill.findById(draft.bill).select('contractor subtotal tax total paid status settledBy settlementOf').lean(),
-    User.findById(draft.contractor).select('nationalId naturalOrLegal').lean(),
-    Payment.find({ contractor: draft.contractor, status: 'approved', 'allocations.bill': draft.bill })
+    manual ? null : Bill.findById(draft.bill).select('contractor subtotal tax total paid status settledBy settlementOf').lean(),
+    manual ? null : User.findById(draft.contractor).select('nationalId naturalOrLegal').lean(),
+    manual ? [] : Payment.find({ contractor: draft.contractor, status: 'approved', 'allocations.bill': draft.bill })
       .select('contractor allocations status method amount tracking cheques.status operation._id').sort({ _id: 1 }).lean(),
   ]);
   if (!row) return res.status(409).json({ message: 'شمارنده حافظه تنظیم نشده است.' });

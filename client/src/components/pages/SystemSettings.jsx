@@ -1,3 +1,4 @@
+import TaxKeys from './TaxKeys';
 import { useState } from 'react';
 import { Link } from 'wouter';
 import { isSuperuser } from '@/lib/isSuperuser';
@@ -156,5 +157,6 @@ function TaxSettings() {
         </div>
       </fieldset>}
     <p role="status">{message}</p>
+    {profile && <TaxKeys companyId={profile.companyId} />}
   </section>;
 }

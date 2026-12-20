@@ -103,6 +103,7 @@ export default function TaxDocuments({ companyId, access, products = false, init
     <p role="status">{busy ? 'در حال بررسی…' : message}</p>
     {draft && <article className="space-y-2 rounded-lg border p-3">
       <strong>{shown.version ? 'پیش‌نمایش' : 'پیش‌نویس ذخیره‌شده'} · {draft.buyer} · <bdi>{draft.number}</bdi> · <bdi>{draft.issuedOn}</bdi></strong>
+      {!manual && <p>شماره اقتصادی <bdi>{draft.tinb || '—'}</bdi> · کد پستی <bdi>{draft.bpc || '—'}</bdi></p>}
       {manual && <div className="rounded-lg bg-muted p-3">
         <p>صورتحساب مستقل · {draft.naturalOrLegal==='legal'?'حقوقی':'حقیقی'} · {draft.buyerId} · {draft.tinb || draft.bpc}</p>
         <p>تسویه {['','نقدی','نسیه','ترکیبی'][draft.setm]} · دریافتی {money(draft.paid)} · مانده {money(draft.total-draft.paid)} ریال</p>
@@ -126,7 +127,7 @@ export default function TaxDocuments({ companyId, access, products = false, init
       {draft.sentViaSepidar && <p>طبق اعلام کاربر، از ارسال مجدد در نیما کنار گذاشته می‌شود.</p>}
       {shown.version && <Button onClick={() => preview(shown.version)}>ذخیره پیش‌نویس بدون ارسال</Button>}
       {access.batch && draft._id && !shown.history?.length && !draft.sentViaSepidar && !shown.cancelled &&
-        <NumberPreview manual={manual} admin={access.admin} key={draft._id} url={url} id={draft._id} />}
+        <NumberPreview draft={draft} manual={manual} admin={access.admin} key={draft._id} url={url} id={draft._id} />}
       {shown.history && <p>سوابق ارسال از نیما · {shown.history.length ? shown.history.length : 'ارسالی ثبت نشده است'}</p>}
       {shown.history?.map(h => <section key={h._id} className="rounded-lg border p-3 break-words">
         <p>شناسه درخواست <bdi>{h.uid}</bdi> · شماره پیگیری <bdi>{h.reference || '—'}</bdi></p>
@@ -138,7 +139,7 @@ export default function TaxDocuments({ companyId, access, products = false, init
   </fieldset>;
 }
 
-function NumberPreview({ url, id, admin, manual }) {
+function NumberPreview({ draft, url, id, admin, manual }) {
   const [series, setSeries] = useState(null);
   const [example, setExample] = useState(null);
   const [message, setMessage] = useState('');
@@ -191,7 +192,7 @@ function NumberPreview({ url, id, admin, manual }) {
         setExample(data);
       })}>پیش‌نمایش شماره بدون مصرف سریال</Button>}
     </>}
-    {series?.last != null && <SalePreview manual={manual} key={series.path + ':' + id + ':' + series.last} path={series.path} id={id} />}
+    {series?.last != null && <SalePreview draft={draft} manual={manual} key={series.path + ':' + id + ':' + series.last} path={series.path} id={id} />}
     {example && <div className="rounded-md bg-muted p-3">
       <p>نمونه بر اساس زمان فعلی · شماره رزرو نشده است</p>
       <code className="block break-all" dir="ltr">{example.taxid}</code>
@@ -201,7 +202,7 @@ function NumberPreview({ url, id, admin, manual }) {
   </fieldset>;
 }
 
-function SalePreview({ path, id, manual }) {
+function SalePreview({ draft, path, id, manual }) {
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -224,8 +225,8 @@ function SalePreview({ path, id, manual }) {
     <form onSubmit={submit} onChange={() => { setResult(null); setError(''); }}>
       <fieldset disabled={busy} className="grid gap-3 py-3 sm:grid-cols-2">
         {manual ? <p className="sm:col-span-2">مشخصات خریدار و تسویه از سند مستقل خوانده می‌شود.</p> : <>
-        <label>شماره اقتصادی خریدار<Input name="tinb" maxLength={14} inputMode="numeric" dir="ltr" /></label>
-        <label>کد پستی شخص حقیقی بدون شماره اقتصادی<Input name="bpc" maxLength={10} inputMode="numeric" dir="ltr" /></label>
+        <label>شماره اقتصادی خریدار<Input name="tinb" defaultValue={draft.tinb || ''} maxLength={14} inputMode="numeric" dir="ltr" /></label>
+        <label>کد پستی شخص حقیقی بدون شماره اقتصادی<Input name="bpc" defaultValue={draft.bpc || ''} maxLength={10} inputMode="numeric" dir="ltr" /></label>
         <label>روش تسویه
           <select className="block w-full rounded-md border bg-background p-2" name="setm" required defaultValue="">
             <option value="">انتخاب روش</option><option value="1">نقدی</option>

@@ -115,6 +115,8 @@ export default function TaxDocuments({ companyId }) {
       </label>
       {draft.sentViaSepidar && <p>طبق اعلام کاربر، از ارسال مجدد در نیما کنار گذاشته می‌شود.</p>}
       {view.version && <Button onClick={() => preview(view.version)}>ذخیره پیش‌نویس بدون ارسال</Button>}
+      {draft._id && !draft.sentViaSepidar && !view.cancelled &&
+        <NumberPreview key={draft._id} url={url} id={draft._id} />}
       {view.history && <p>سوابق ارسال از نیما · {view.history.length ? view.history.length : 'ارسالی ثبت نشده است'}</p>}
       {view.history?.map(h => <p key={h._id}>{new Date(h.createdAt).toLocaleString('fa-IR')} · {statuses[h.status]} {h.reference} {h.errorCode}</p>)}
     </article>}
@@ -123,5 +125,66 @@ export default function TaxDocuments({ companyId }) {
       {data.drafts.map(d => <button type="button" className="block w-full border-t py-2 text-right hover:underline" key={d._id}
         onClick={() => openBill(d.number)}><bdi>{d.number}</bdi> · {d.buyer} · {money(d.total)} ریال {d.sentViaSepidar && <strong>· ارسال از سپیدار</strong>}</button>)}
     </details>
+  </fieldset>;
+}
+
+function NumberPreview({ url, id }) {
+  const [series, setSeries] = useState(null);
+  const [example, setExample] = useState(null);
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+  async function run(action) {
+    setBusy(true);
+    setMessage('');
+    setExample(null);
+    try { await action(); }
+    catch (e) { setMessage(e.message); }
+    finally { setBusy(false); }
+  }
+  function refresh() {
+    setSeries(null);
+    run(async () => {
+      const { memoryId } = await api('/system-settings/tax', { cache: 'no-store' });
+      if (!memoryId) throw Error('ابتدا شناسه حافظه مالیاتی را ذخیره کنید.');
+      const path = url + '/numbers/' + memoryId;
+      const { last } = await api(path, { cache: 'no-store' });
+      setSeries({ path, memoryId, last });
+    });
+  }
+  function save(e) {
+    e.preventDefault();
+    const last = new FormData(e.currentTarget).get('last');
+    run(async () => {
+      const result = await api(series.path, { method: 'PUT', body: { last, previous: series.last } });
+      setSeries({ ...series, last: result.last });
+      setMessage('آخرین سریال ذخیره شد.');
+    });
+  }
+  return <fieldset disabled={busy} className="space-y-2 border-t pt-3">
+    <Button type="button" variant="outline" onClick={refresh}>{series ? 'تازه‌سازی شمارنده' : 'بررسی شماره مالیاتی'}</Button>
+    {series && <>
+      <p>حافظه <bdi>{series.memoryId}</bdi> · آخرین سریال {series.last === null ? 'تعیین نشده' : money(series.last)}</p>
+      <details key={series.memoryId + ':' + series.last} open={series.last === null}>
+        <summary className="cursor-pointer">ثبت یا افزایش آخرین سریال حافظه</summary>
+        <form className="space-y-2" onSubmit={save}>
+          <label>آخرین سریال استفاده‌شده در مبنای ده
+            <Input required dir="ltr" name="last" maxLength={12} inputMode="numeric" className="max-w-xs" />
+          </label>
+          <p>فقط برای حافظه‌ای که تاکنون استفاده نشده صفر وارد کنید. این مقدار برای همه صورتحساب‌های این حافظه است و قابل کاهش نیست.</p>
+          <label className="block"><input type="checkbox" required /> آخرین سریال این حافظه را بررسی کرده‌ام.</label>
+          <Button type="submit">ذخیره مقدار شمارنده</Button>
+        </form>
+      </details>
+      {series.last !== null && <Button type="button" onClick={() => run(async () => {
+        const data = await api(series.path + '/preview/' + id, { cache: 'no-store' });
+        setExample(data);
+      })}>پیش‌نمایش شماره بدون مصرف سریال</Button>}
+    </>}
+    {example && <div className="rounded-md bg-muted p-3">
+      <p>نمونه بر اساس زمان فعلی · شماره رزرو نشده است</p>
+      <code className="block break-all" dir="ltr">{example.taxid}</code>
+      <p>سریال {money(example.serial)} · هگزادسیمال <bdi>{example.inno}</bdi></p>
+    </div>}
+    <p role="status">{busy ? 'در حال بررسی…' : message}</p>
   </fieldset>;
 }

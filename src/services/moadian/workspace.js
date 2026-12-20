@@ -13,7 +13,7 @@ export function listOptions(query) {
 }
 
 // Work from invoices, not attempts. A retry or repeated inquiry must not duplicate sales.
-export function listPipeline(companyId, opts, bills, submissions) {
+export function listPipeline(companyId, opts, bills, submissions, manual) {
   const { from, to, page, limit, q, status, history } = opts;
   const match = { companyId };
   if (from || to) match.issuedOn = { ...(from && { $gte:from }), ...(to && { $lte:to }) };
@@ -27,7 +27,8 @@ export function listPipeline(companyId, opts, bills, submissions) {
   if (status) filter.state = status;
   return [
     { $match:match },
-    { $project:{ buyer:1, buyerId:1, number:1, issuedOn:1, total:1, tax:1, createdAt:1, bill:1, sentViaSepidar:1 } },
+    ...(manual ? [{ $unionWith:{ coll:manual, pipeline:[{ $match:match }] } }] : []),
+    { $project:{ source:1, buyer:1, buyerId:1, number:1, issuedOn:1, total:1, tax:1, createdAt:1, bill:1, sentViaSepidar:1 } },
     { $lookup:{ from:submissions, let:{ doc:'$_id' }, pipeline:[
       { $match:{ companyId, $expr:{ $eq:['$invoice','$$doc'] } } },
       { $sort:{ createdAt:-1, _id:-1 } }, { $limit:1 },
@@ -41,7 +42,7 @@ export function listPipeline(companyId, opts, bills, submissions) {
     { $set:{ state:{ $switch:{ branches:[
       { case:{ $gt:[{ $size:'$attempts' },0] }, then:{ $ifNull:['$attempt.status','unknown'] } },
       { case:'$sentViaSepidar', then:'sepidar' },
-      { case:{ $eq:[{ $size:'$validBills' },0] }, then:'cancelled' },
+      { case:{ $and:[{ $ne:[{ $ifNull:['$source','bill'] },'manual'] }, { $eq:[{ $size:'$validBills' },0] }] }, then:'cancelled' },
     ], default:'draft' } } } },
     { $match:filter },
     { $facet:{

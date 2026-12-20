@@ -1,3 +1,7 @@
+import Payment from '../models/Payment.js';
+import User from '../models/User.js';
+import SystemSettings from '../models/SystemSettings.js';
+import { previewSale } from '../services/moadian/salePreview.js';
 import { Router } from 'express';
 import mongoose from 'mongoose';
 import TaxProfile from '../models/TaxProfile.js';
@@ -68,6 +72,25 @@ router.get('/preview/:id', async (req, res) => {
   const serial = row.last + 1;
   res.json({ ...makeTaxId(memory, Date.now(), serial), serial, preview: true });
 });
+router.post('/sale-preview/:id', async (req, res) => {
+  const { taxCompany: companyId, memory } = res.locals;
+  if (!/^[a-f0-9]{24}$/i.test(req.params.id)) return res.sendStatus(400);
+  const draft = await TaxInvoice.findOne({ _id: req.params.id, companyId, status: 'draft',
+    sentViaSepidar: { $ne: true } }).lean();
+  if (!draft) return res.status(409).json({ message: 'وضعیت ارسال پیش‌نویس را بررسی کنید.' });
+  const [row, settings, bill, buyer, records] = await Promise.all([
+    Counter.findOne({ _id: memory, companyId }).lean(),
+    SystemSettings.findById('system').select('company').lean(),
+    Bill.findById(draft.bill).select('contractor subtotal tax total paid status settledBy settlementOf').lean(),
+    User.findById(draft.contractor).select('nationalId naturalOrLegal').lean(),
+    Payment.find({ contractor: draft.contractor, status: 'approved', 'allocations.bill': draft.bill })
+      .select('contractor allocations status method amount tracking cheques.status operation._id').sort({ _id: 1 }).lean(),
+  ]);
+  if (!row) return res.status(409).json({ message: 'شمارنده حافظه تنظیم نشده است.' });
+  res.json(previewSale({ draft, seller: settings?.company, bill, buyer, records, input: req.body ?? {},
+    memory, serial: row.last + 1, now: Date.now() }));
+});
+
 router.use((err, req, res, next) => {
   if (err instanceof RangeError) return res.status(400).json({ message: err.message });
   if (err.code === 11000) return res.status(409).json({ message: 'شمارنده قبلاً ثبت شده است. صفحه را تازه کنید.' });

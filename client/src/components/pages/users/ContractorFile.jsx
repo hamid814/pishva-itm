@@ -6,7 +6,7 @@ import api from '@/lib/api';
 import { Button } from '@/components/ui/button';
 import { WaterDate } from '../water/WaterDate';
 import { useRequest, types, statuses, selectClass } from '../water/water';
-import { report } from './fileReport';
+import { readingVolumes, report } from './fileReport';
 
 const load = (path, signal) => api(path, { signal, cache: 'no-store' });
 const fmt = n => n?.toLocaleString('fa-IR') ?? '—';
@@ -65,23 +65,71 @@ function Table({ title, table, preview, reportHeader, billLinks }) {
   </section>;
 }
 
-function Trend({ title, rows }) {
+function Trend({ title, rows, unit, color, children, meter }) {
+  const [selected, setSelected] = useState(null);
+  const [offset, setOffset] = useState(0);
   const months = new Map();
-  for (const row of rows) months.set(row[0].slice(0,7), row[1]);
-  const points = [...months].sort(([a],[b]) => a.localeCompare(b)).slice(-6);
-  const max = Math.max(1, ...points.map(([,n]) => Math.abs(n)));
-  return <section className="rounded-xl border p-4 space-y-3">
+  if (!meter) for (const row of rows) months.set(row[0].slice(0,7), row[1]);
+  const all = meter ? rows : [...months].sort(([a],[b]) => a.localeCompare(b));
+  const end = all.length - offset;
+  const points = all.slice(Math.max(0, end - 6), end);
+  const values = points.map(([,n]) => n);
+  const min = Math.min(0, ...values);
+  const max = Math.max(0, ...values) || (min < 0 ? 0 : 1);
+  const y = n => 100 * (max - n) / (max - min);
+  const x = i => points.length === 1 ? 50 : 100 * i / (points.length - 1);
+  const current = points.find(([month]) => month === selected) ?? points.at(-1);
+  const ticks = [...new Set([max, min < 0 && max > 0 ? 0 : (max + min) / 2, min])];
+  return <section className="min-w-0 rounded-xl border p-4 space-y-3 break-inside-avoid">
     <h2 className="font-bold">{title}</h2>
-    {!points.length && <p>داده‌ای ثبت نشده است.</p>}
-    {points.map(([month,n]) => <div key={month} className="flex items-center gap-3 text-xs">
-      <bdi>{month}</bdi><div className="flex-1 rounded bg-muted"><div className="h-2 rounded bg-primary" style={{width: Math.abs(n)*100/max+'%'}} /></div>
-      <bdi>{fmt(n)}</bdi>
-    </div>)}
+    {children}
+    {!current ? <p className="text-sm text-muted-foreground">{meter ? 'در بازه انتخابی مصرفی برای نمایش وجود ندارد. محاسبه مصرف به دو قرائت واقعی از یک کنتور نیاز دارد.' : 'داده‌ای ثبت نشده است.'}</p> : <>
+      <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm" aria-live="polite">
+        <strong className={color}><bdi>{fmt(current[1])}</bdi> {unit}</strong>
+        <bdi className="text-muted-foreground">{current[0]}</bdi>
+      </div>
+      <div dir="ltr" className="flex gap-4 pt-3 pb-10 text-[11px] text-muted-foreground">
+        <div className="relative grid">
+          {ticks.map(n => <span key={n} className="relative col-start-1 row-start-1 h-fit -translate-y-1/2 text-right"
+            style={{ top: y(n) + '%' }}>{n.toLocaleString('fa-IR', { notation: 'compact', maximumFractionDigits: 2 })}</span>)}
+        </div>
+        <div className={'relative mr-4 h-40 min-w-0 flex-1 ' + color}>
+          <svg aria-hidden="true" className="absolute inset-0 h-full w-full overflow-visible" viewBox="0 0 100 100" preserveAspectRatio="none">
+            {ticks.map(n => <line key={n} x1="0" x2="100" y1={y(n)} y2={y(n)} stroke="currentColor"
+              opacity={n === 0 ? 0.5 : 0.2} strokeDasharray={n === 0 ? undefined : '4 4'} vectorEffect="non-scaling-stroke" />)}
+            <polyline points={points.map(([,n], i) => x(i) + ',' + y(n)).join(' ')}
+              fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+          </svg>
+          {points.map(([month,n],i) => <button key={month} type="button" aria-pressed={month === current[0]}
+            aria-label={month + '، ' + fmt(n) + ' ' + unit}
+            className="absolute top-0 h-full w-8 -translate-x-1/2 rounded focus-visible:outline-2"
+            style={{ left: x(i) + '%' }} onFocus={() => setSelected(month)}
+            onMouseEnter={() => setSelected(month)} onClick={() => setSelected(month)}>
+            <span className={'absolute left-1/2 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-current ' +
+              (month === current[0] ? 'bg-current ring-4 ring-current/15' : 'bg-card')} style={{ top: y(n) + '%' }} />
+            <span className="absolute inset-x-0 top-full mt-2 leading-tight text-muted-foreground">
+              {month.slice(5).replace('-', '/')}<br/>{month.slice(0,4)}
+            </span>
+          </button>)}
+        </div>
+      </div>
+      {meter && current[2].map(({ meter: subscription, start, end, volume }) =>
+        <div key={subscription._id} className="rounded-lg bg-muted/50 p-3 text-xs leading-6">
+          <strong>{meter(subscription)} · {fmt(volume)} متر مکعب</strong>
+          <p>از <bdi>{start.readingDate}</bdi> تا <bdi>{end.readingDate}</bdi></p>
+          <p>عدد کنتور از {fmt(start.value)} به {fmt(end.value)}</p>
+        </div>)}
+      {all.length > 6 && <div className="flex justify-between print:hidden">
+        <Button size="sm" variant="outline" disabled={end <= 6} onClick={() => setOffset(offset + 6)}>قدیمی‌تر</Button>
+        <Button size="sm" variant="outline" disabled={!offset} onClick={() => setOffset(offset - 6)}>جدیدتر</Button>
+      </div>}
+    </>}
   </section>;
 }
 
 function FileView({ data, personal, canSeeAccounts, directory }) {
   const [tab, show] = useState('');
+  const [byReading, setByReading] = useState(!!data.meterReadings);
   const [contract, setContract] = useState('');
   const [branch, setBranch] = useState('');
   const [from, setFrom] = useState('');
@@ -89,6 +137,7 @@ function FileView({ data, personal, canSeeAccounts, directory }) {
   const { owner, subscriptions, bills } = data;
   const billLinks = personal ? new Map(bills.map(b => [b.number, b._id])) : null;
   const r = report(data, contract, branch, latin(from), latin(to));
+  const chartKey = JSON.stringify([contract, branch, from, to]);
   const ref = ['قبض','قرارداد','کنتور / مسیر'];
   const tables = {
     'قراردادها': [['شماره','شروع','فعالیت','مساحت (متر مربع)','پلاک','نشانی'],
@@ -121,7 +170,9 @@ function FileView({ data, personal, canSeeAccounts, directory }) {
   }
   return <div dir="rtl" className="min-w-0 space-y-5">
     <header className="flex flex-wrap items-center justify-between gap-3">
-      <div>{!personal && <Link href={directory ? '/contracts/files' : '/users'} className="text-sm text-primary print:hidden">
+      <div>{!personal && <Link href={directory ? '/contracts/files' : '/users'}
+        state={directory ? { contractorFilters: history.state?.contractorFilters } : null}
+        className="text-sm text-primary print:hidden">
         {directory ? 'بازگشت به فهرست طرف‌های قرارداد' : 'کاربران / طرف قرارداد'}
       </Link>}
         <h1 className="my-2 text-xl font-bold">{personal ? 'داشبورد' : 'پرونده'} {owner.name}</h1>
@@ -143,7 +194,7 @@ function FileView({ data, personal, canSeeAccounts, directory }) {
         <option value="">همه انشعابات</option>{subscriptions.filter(s => !contract || s.contracts.includes(contract)).map(s =>
           <option key={s._id} value={s._id}>{r.meter(s)} · {r.numbers(s.contracts)}</option>)}
       </select></label>}
-      {bills && <><WaterDate title="از تاریخ" value={from} change={setFrom}/><WaterDate title="تا تاریخ" value={to} change={setTo}/></>}
+      {(bills || data.meterReadings) && <><WaterDate title="از تاریخ" value={from} change={setFrom}/><WaterDate title="تا تاریخ" value={to} change={setTo}/></>}
       <Button variant="outline" className="print:hidden" onClick={() => {setContract(''); setBranch(''); setFrom(''); setTo('');}}>پاک کردن فیلترها</Button>
     </div>
     {to && latin(from) > latin(to) ? <p role="alert">تاریخ پایان قبل از شروع است.</p> : <>
@@ -169,13 +220,22 @@ function FileView({ data, personal, canSeeAccounts, directory }) {
             از {from || 'ابتدا'} تا {to || 'امروز'} · {tab === 'مصرف آب' ? 'بر اساس تاریخ صدور قبض' : 'مبالغ به ریال'}
           </>}
         </p>
-      </>}/> : bills ? <>
+      </>}/> : <>
+        {(bills || data.meterReadings) &&
         <div className="grid gap-4 md:grid-cols-2">
-          <Trend title="مصرف به ماه پایان دوره (متر مکعب)" rows={[...volumes]}/>
-          <Trend title="مانده در پایان ماه‌های دارای گردش" rows={r.ledger.map(row => [row[0], row.at(-1)])}/>
-        </div>
-        {['قبوض','پرداخت‌ها'].map(key => <Table key={key} title={'آخرین ' + key} table={tables[key]} billLinks={key === 'قبوض' ? billLinks : null} preview/>)}
-      </> : <Table title="قراردادها" table={tables['قراردادها']}/>}
+          <Trend key={chartKey + byReading} title={byReading ? 'مصرف آب بین دو قرائت' : 'مصرف آب به تفکیک ماه پایان دوره قبض'}
+            unit="متر مکعب" color="text-sky-700 dark:text-sky-400" meter={byReading ? r.meter : null}
+            rows={byReading ? readingVolumes(data.meterReadings, r.subscriptions, latin(from), latin(to)) : [...volumes]}>
+            {bills && data.meterReadings && <div className="flex flex-wrap gap-2 print:hidden">
+              <Button size="sm" aria-pressed={byReading} variant={byReading ? 'default' : 'outline'} onClick={() => setByReading(true)}>بر اساس قرائت</Button>
+              <Button size="sm" aria-pressed={!byReading} variant={byReading ? 'outline' : 'default'} onClick={() => setByReading(false)}>بر اساس قبوض</Button>
+            </div>}
+          </Trend>
+          {bills && <Trend key={chartKey} title="مانده در پایان ماه‌های دارای گردش" unit="ریال" color="text-teal-700 dark:text-teal-400" rows={r.ledger.map(row => [row[0], row.at(-1)])}/>}
+        </div>}
+        {bills ? ['قبوض','پرداخت‌ها'].map(key => <Table key={key} title={'آخرین ' + key} table={tables[key]} billLinks={key === 'قبوض' ? billLinks : null} preview/>)
+          : <Table title="قراردادها" table={tables['قراردادها']}/>}
+      </>}
     </>}
   </div>;
 }

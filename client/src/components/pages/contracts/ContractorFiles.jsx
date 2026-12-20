@@ -2,9 +2,11 @@ import { Link } from 'wouter';
 import { useStore } from '@/store/store';
 import OwnerPicker from './OwnerPicker';
 
-function ownerLink(user) {
+function ownerLink(user, filters) {
   const numbers = [user.contractNumber, ...(user.contracts ?? []).map(c => c.contractNumber)].filter(Boolean);
   return <Link key={user._id} href={`/contracts/files/${user._id}`}
+    state={{ contractorFilters: filters }}
+    onClick={() => history.replaceState({ ...history.state, contractorFilters: filters }, '')}
     className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4 hover:border-primary focus-visible:ring-2">
     <div className="min-w-0 space-y-1">
       <strong>{user.name}</strong>
@@ -23,6 +25,6 @@ export default function ContractorFiles() {
   if (!allowed) return <p role="alert">اجازه مشاهده پرونده‌ها را ندارید.</p>;
   return <section dir="rtl" className="min-w-0 space-y-4">
     <h1 className="text-xl font-bold">پرونده طرف‌های قرارداد</h1>
-    <OwnerPicker renderOwner={ownerLink} />
+    <OwnerPicker renderOwner={ownerLink} initialFilters={history.state?.contractorFilters} />
   </section>;
 }

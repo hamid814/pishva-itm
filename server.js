@@ -1,4 +1,5 @@
 import express from 'express';
+import path from 'node:path';
 import connectDB from './config/db.js';
 import dotenv from 'dotenv';
 import cors from 'cors';
@@ -31,6 +32,18 @@ app.use(morgan('dev'));
 
 // API Routes
 app.use('/api', apiRoutes);
+
+if (process.env.NODE_ENV === 'production') {
+  const dist = path.join(import.meta.dirname, 'client', 'dist');
+  app.use('/api', notFound);
+  app.use(express.static(dist));
+
+  // Let React Router handle direct navigation and refreshes.
+  app.get('/{*splat}', (req, res, next) => {
+    if (path.extname(req.path) || !req.accepts('html')) return next();
+    res.sendFile(path.join(dist, 'index.html'));
+  });
+}
 
 // Error handling
 app.use(notFound);

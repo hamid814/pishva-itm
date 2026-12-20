@@ -296,8 +296,10 @@ test('subscription HTTP routes with a disposable local database', {
   assert.equal(snapshot.averageDailyConsumption, 25);
   await request('meterreader', 'POST', readings, 400, { ...actual, readingDate: '1404-02-25', value: 99 });
   const zero = await request('meterreader', 'POST', readings, 201, { ...actual, readingDate: '1404-02-25' });
-  assert.equal(zero.reading.status, 'damaged');
-  assert.ok(zero.warning);
+  assert.equal(zero.reading.status, 'normal');
+  assert.equal((await WaterSubscription.findById(id)).latestMeterStatus, 'normal');
+  assert.match(zero.warning, /صفر/);
+  assert.doesNotMatch(zero.warning, /خراب/);
   const progressUrl = '/water/reports/readings?from=1404-02-01&to=1404-02-20';
   await request('meterreader', 'GET', progressUrl, 403);
   const progress = await request('admin', 'GET', progressUrl, 200);
@@ -358,6 +360,12 @@ test('subscription HTTP routes with a disposable local database', {
   assert.equal(saved.readings[0].hasPhoto, true);
   assert.equal(saved.readings[0].photo, undefined);
   assert.deepEqual(saved.readings[0].assessment, high.reading.assessment);
+  const split = saved.readings.find(r => r.readingDate === '1404-02-01');
+  assert.equal(split.assessment.consumption, 80);
+  assert.equal(split.assessment.days, 3);
+  assert.equal(split.assessment.baseline.averageDailyConsumption, 20);
+  assert.equal(split.changes.at(-1).action, 'recalculate');
+  assert.equal(split.changes.at(-1).before.assessment.consumption, 100);
   assert.equal(saved.readings.at(-2).assessment.alerts.length, 0);
   const alerts = '/water/anomalies';
   const reviewPath = alerts + '/' + high.reading._id + '/review';
@@ -548,6 +556,12 @@ test('subscription HTTP routes with a disposable local database', {
   const ownedIds = (await Contract.find({ user: users.contractor })).map(c => String(c._id)).sort();
   assert.deepEqual(file.contracts.map(c => c._id).sort(), ownedIds);
   assert.ok(file.subscriptions.length && file.subscriptions.every(s => s.contracts.every(id => ownedIds.includes(id))));
+  assert.ok(file.meterReadings.length >= 2);
+  for (const row of file.meterReadings) {
+    assert.ok(file.subscriptions.some(s => s._id === row.subscription));
+    assert.deepEqual(Object.keys(row).sort(), ['readingDate', 'subscription', 'value']);
+    assert.ok(Number.isFinite(row.value));
+  }
   await request('admin', 'GET', ownPath, 403);
   assert.ok(mine.receipts.some(r => r.status === 'cancelled'));
   const upload = withPhoto(jpeg);
@@ -765,4 +779,26 @@ test('subscription HTTP routes with a disposable local database', {
     issuedOn: tehranToday(), dueOn: tehranToday(),
     lines: [{ service: charge._id, sourceId: charged._id, quantity: 50, rate: 100, amount: 5000 }] });
   assert.match((await removeContract(804, 409)).message, /قبض/);
+
+  // A later billed reading keeps its number and lock, but its interval changes.
+  const billedReading = await WaterReading.findById(recalculated._id).lean();
+  assert.ok(billedReading.activeBill);
+  await request('admin', 'POST', alerts + '/' + billedReading._id + '/review', 200, decision);
+  const insert = { ...actual, readingDate: '1404-03-01', value: 300 };
+  const failCommit = t.mock.method(WaterSubscription, 'updateOne', async () => ({ matchedCount: 0 }));
+  await request('meterreader', 'POST', readings, 409, insert);
+  failCommit.mock.restore();
+  const restored = await WaterReading.findById(billedReading._id).lean();
+  assert.equal(restored.review.decision, 'confirmed');
+  assert.deepEqual(restored.assessment, billedReading.assessment);
+  assert.deepEqual(restored.changes, billedReading.changes);
+  await request('meterreader', 'POST', readings, 201, insert);
+  const refreshed = await WaterReading.findById(billedReading._id).select('+archivedReviews').lean();
+  assert.equal(refreshed.value, billedReading.value);
+  assert.ok(refreshed.activeBill.equals(billedReading.activeBill));
+  assert.equal(refreshed.assessment.consumption, 150);
+  assert.equal(refreshed.assessment.days, 3);
+  assert.equal(refreshed.review, undefined);
+  assert.equal(refreshed.archivedReviews.at(-1).review.decision, 'confirmed');
+  assert.equal(refreshed.changes.at(-1).action, 'recalculate');
 });

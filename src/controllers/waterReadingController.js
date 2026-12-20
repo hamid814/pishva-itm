@@ -21,13 +21,38 @@ function snapshot(row) {
     assessment: row.assessment ?? null };
 }
 
-function fieldsFor(row) {
+function fieldsFor(row, keys = mutable) {
   const update = { $set: {}, $unset: {} };
-  for (const key of mutable) {
+  for (const key of keys) {
     if (row[key] == null) update.$unset[key] = 1;
     else update.$set[key] = row[key];
   }
   return update;
+}
+
+// A backdated insert may refresh an assessment even on a billed reading.
+// In that case never write the meter fields or the billing references.
+const assessmentFields = ['assessment', 'review'];
+async function applyChange(before, after, change, applied, keys = mutable) {
+  const push = { changes: { ...change, before: snapshot(before), after: snapshot(after) } };
+  if (before.review && !after.review) {
+    push.archivedReviews = { at: change.at, review: before.review, assessment: before.assessment };
+  }
+  const filter = { _id: before._id, __v: before.__v };
+  if (keys === mutable) filter.activeBill = null;
+  const result = await WaterReading.updateOne(filter,
+    { ...fieldsFor(after, keys), $push: push, $inc: { __v: 1 } });
+  if (result.matchedCount) applied.push({ before, keys, archived: !!push.archivedReviews });
+  return !!result.matchedCount;
+}
+
+async function undoChanges(applied) {
+  for (const { before, keys, archived } of applied.reverse()) {
+    const pop = { changes: 1 };
+    if (archived) pop.archivedReviews = 1;
+    await WaterReading.updateOne({ _id: before._id, __v: before.__v + 1 },
+      { ...fieldsFor(before, keys), $pop: pop, $inc: { __v: -1 } });
+  }
 }
 
 export async function reviseReading(req, res) {
@@ -93,7 +118,7 @@ export async function reviseReading(req, res) {
     if (row !== next && isDeepStrictEqual(assessment, row.assessment ?? null)) continue;
     if (row.activeBill) return conflict();
     row.assessment = assessment;
-    row.status = assessment?.consumption === 0 ? 'damaged' : 'normal';
+    row.status = 'normal';
     row.review = null;
     if (row !== next) updates.push([originals.get(row._id), row]);
   }
@@ -104,13 +129,8 @@ export async function reviseReading(req, res) {
   try {
     for (const [before, after] of updates) {
       const change = { action: before === old ? action : 'recalculate', at, actor: req.user._id,
-        before: snapshot(before), after: snapshot(after), reason: cancel && before === old ? reason.trim() : undefined };
-      const push = { changes: change };
-      if (before.review && !after.review) push.archivedReviews = { at, review: before.review, assessment: before.assessment };
-      const result = await WaterReading.updateOne({ _id: before._id, __v: before.__v, activeBill: null },
-        { ...fieldsFor(after), $push: push, $inc: { __v: 1 } });
-      if (!result.matchedCount) return conflict();
-      applied.push([before, after]);
+        reason: cancel && before === old ? reason.trim() : undefined };
+      if (!await applyChange(before, after, change, applied)) return conflict();
     }
     const last = history.at(-1);
     const visit = active.at(-1);
@@ -126,14 +146,7 @@ export async function reviseReading(req, res) {
     if (error.code === 11000) return conflict();
     throw error;
   } finally {
-    if (!committed) {
-      for (const [before, after] of applied.reverse()) {
-        const pop = { changes: 1 };
-        if (before.review && !after.review) pop.archivedReviews = 1;
-        await WaterReading.updateOne({ _id: before._id, __v: before.__v + 1 },
-          { ...fieldsFor(before), $pop: pop, $inc: { __v: -1 } });
-      }
-    }
+    if (!committed) await undoChanges(applied);
   }
 }
 const missing = res => res.status(404).json({ message: 'انشعاب پیدا نشد.' });
@@ -218,12 +231,13 @@ export async function createReading(req, res) {
     reading.hasPhoto = true;
   }
   const fields = {};
+  const recalculations = [];
   try {
     await reading.validate();
     if (reading.value != null && reading.status === 'normal') {
       const history = await WaterReading.find({
-        subscription: id, value: { $type: 'number' }, isEstimated: false,
-      }).select('readingDate value -_id').sort({ readingDate: 1 }).lean();
+        subscription: id, value: { $type: 'number' }, isEstimated: false, cancelled: { $ne: true },
+      }).select('readingDate value').sort({ readingDate: 1 }).lean();
       const index = history.findIndex(row => row.readingDate >= readingDate);
       const position = index === -1 ? history.length : index;
       const before = history[position - 1];
@@ -236,8 +250,20 @@ export async function createReading(req, res) {
       }
       const settings = await SystemSettings.preferencesForUse();
       reading.assessment = assessReading(history.slice(0, position), reading, settings);
-      if (reading.assessment?.consumption === 0) reading.status = 'damaged';
       history.splice(position, 0, reading);
+      if (after) {
+        const later = await WaterReading.find({ subscription: id, readingDate: { $gt: readingDate },
+          value: { $type: 'number' }, isEstimated: false, cancelled: { $ne: true } })
+          .select('-changes').sort({ readingDate: 1 }).lean();
+        const previous = history.slice(0, position + 1);
+        for (const row of later) {
+          const assessment = assessReading(previous, row, settings);
+          previous.push(row);
+          if (!isDeepStrictEqual(assessment, row.assessment ?? null)) {
+            recalculations.push([row, { ...row, assessment, review: null }]);
+          }
+        }
+      }
       Object.assign(fields, averages(history, settings.minReadings));
     }
     await reading.save();
@@ -254,11 +280,18 @@ export async function createReading(req, res) {
     fields.latestReading = reading.value;
     fields.latestReadingAt = readingDate;
   }
-  // Standalone MongoDB: undo only this insert if the subscription changed during validation.
+  const applied = [];
+  let committed = false;
+  const conflict = () => res.status(409).json({ message: 'اطلاعات انشعاب تغییر کرد. دوباره تلاش کنید.' });
   try {
+    const change = { action: 'recalculate', at: new Date(), actor: req.user._id };
+    for (const [before, after] of recalculations) {
+      if (!await applyChange(before, after, change, applied, assessmentFields)) return conflict();
+    }
     const result = await WaterSubscription.updateOne({ _id: id, __v: branch.__v },
       { $set: fields, $inc: { __v: 1 } });
     if (result.matchedCount) {
+      committed = true;
       if (syncKey) {
         // The subscription has committed. Never roll back its reading on a receipt write failure.
         await WaterReading.updateOne({ _id: reading._id }, { $set: { syncComplete: true } })
@@ -270,10 +303,11 @@ export async function createReading(req, res) {
       delete saved.photo;
       return res.status(201).json({ reading: saved, warning: saved.warning });
     }
-  } catch (error) {
-    await WaterReading.deleteOne({ _id: reading._id });
-    throw error;
+    return conflict();
+  } finally {
+    if (!committed) {
+      await undoChanges(applied);
+      await WaterReading.deleteOne({ _id: reading._id });
+    }
   }
-  await WaterReading.deleteOne({ _id: reading._id });
-  return res.status(409).json({ message: 'اطلاعات انشعاب تغییر کرد. دوباره تلاش کنید.' });
 }

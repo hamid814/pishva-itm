@@ -4,6 +4,26 @@ const labels = { issued: 'صادرشده', paid: 'تسویه', partial: 'پرد�
 const sum = (rows, key) => rows.reduce((n, r) => n + r[key], 0);
 const valid = b => ['issued', 'partial', 'paid'].includes(b.status);
 
+// Keep the preceding reading even when it falls before the selected date range.
+export function readingVolumes(readings, subscriptions, from, to) {
+  const meters = new Map(subscriptions.map(s => [s._id, s]));
+  const previous = new Map();
+  const dates = new Map();
+  for (const reading of readings) {
+    const { subscription, readingDate, value } = reading;
+    if (!meters.has(subscription)) continue;
+    const start = previous.get(subscription);
+    previous.set(subscription, reading);
+    if (!start || value < start.value || (from && readingDate < from) || (to && readingDate > to)) continue;
+    const volume = value - start.value;
+    const point = dates.get(readingDate) ?? [readingDate, 0, []];
+    point[1] += volume;
+    point[2].push({ meter: meters.get(subscription), start, end: reading, volume });
+    dates.set(readingDate, point);
+  }
+  return [...dates.values()].sort(([a], [b]) => a.localeCompare(b));
+}
+
 export function report(data, contract, branch, from, to) {
   const within = date => (!from || date >= from) && (!to || date <= to);
   const names = new Map(data.contracts.map(c => [c._id, String(c.contractNumber)]));

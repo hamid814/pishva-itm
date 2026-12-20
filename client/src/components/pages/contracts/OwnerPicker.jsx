@@ -3,9 +3,9 @@ import userService from '@/services/userService';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 
-export default function OwnerPicker({ select, renderOwner }) {
-  const [search, setSearch] = useState('');
-  const [page, setPage] = useState(1);
+export default function OwnerPicker({ select, renderOwner, initialFilters }) {
+  const [search, setSearch] = useState(initialFilters?.search ?? '');
+  const [page, setPage] = useState(initialFilters?.page ?? 1);
   const [result, setResult] = useState(null);
   const [retry, setRetry] = useState(0);
   const term = search.trim();
@@ -33,7 +33,7 @@ export default function OwnerPicker({ select, renderOwner }) {
       <Input type="search" aria-label="جست‌وجوی مالک" value={search}
         placeholder="نام، موبایل، شناسه ملی یا شماره قرارداد"
         onChange={event => { setSearch(event.target.value); setPage(1); }} />
-      <div className="min-h-0 space-y-2 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]">
+      <div className={renderOwner ? 'space-y-2' : 'min-h-0 space-y-2 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]'}>
         {!current && <p role="status" className="py-8 text-center text-muted-foreground">در حال جست‌وجو…</p>}
         {current?.error && (
           <div role="alert" className="flex items-center justify-between text-destructive">
@@ -42,7 +42,7 @@ export default function OwnerPicker({ select, renderOwner }) {
           </div>
         )}
         {current?.users?.length === 0 && <p role="status" className="py-8 text-center text-muted-foreground">مالکی پیدا نشد.</p>}
-        {current?.users?.map(renderOwner ?? (user => (
+        {current?.users?.map(user => renderOwner ? renderOwner(user, { search, page }) : (
           <button key={user._id} type="button" disabled={!user.canAddContract}
             onClick={() => select({ id: user._id, name: user.name, phoneNumber: user.phoneNumber })}
             className="flex w-full flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-right enabled:hover:bg-muted disabled:opacity-60">
@@ -52,7 +52,7 @@ export default function OwnerPicker({ select, renderOwner }) {
               ? <span className="text-xs text-primary">انتخاب</span>
               : <span className="text-xs">افزودن قرارداد برای این مالک ممکن نیست</span>}
           </button>
-        )))}
+        ))}
       </div>
       {pages > 1 && (
         <div className="flex items-center justify-between">

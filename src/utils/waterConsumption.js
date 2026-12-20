@@ -26,7 +26,7 @@ export function averages(rows, minReadings = 2) {
       if (end <= start) break;
       const from = day(rows[i - 1].readingDate);
       const difference = rows[i].value - rows[i - 1].value;
-      // A stationary counter is considered damaged, so omit that interval.
+      // Only positive consumption contributes to the comparison baseline.
       if (difference <= 0 || end <= from) continue;
       const covered = end - Math.max(start, from);
       volume += difference * (covered / (end - from));
@@ -58,7 +58,7 @@ export function assessReading(previous, reading, { alertPercent = alertThreshold
 
 export function consumptionWarning(assessment) {
   if (!assessment) return null;
-  if (assessment.consumption === 0) return 'مصرف صفر بود. وضعیت کنتور خراب ثبت شد.';
+  if (assessment.consumption === 0) return 'مصرف صفر است. عدد کنتور و وضعیت فعالیت واحد را بررسی کنید.';
   if (!assessment.alerts.length) return null;
   return 'مصرف روزانه غیرعادی است. ' + assessment.alerts.map(({ key, deviation }) => {
     const label = periods.find(([field]) => field === key)[2];

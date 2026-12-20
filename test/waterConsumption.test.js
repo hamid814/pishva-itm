@@ -34,7 +34,7 @@ test('first reading has no baseline, next interval is measured without false ale
   assert.equal(consumptionWarning(assessment), null);
 });
 
-test('exactly 50 percent in either direction triggers warnings, zero remains a separate fault', () => {
+test('exactly 50 percent in either direction triggers warnings, zero warrants review without diagnosing damage', () => {
   const history = [row('1404-01-01', 0), row('1404-01-11', 100)];
   for (const [value, expected] of [[150, -50], [250, 50], [151, null], [249, null]]) {
     const assessment = assessReading(history, row('1404-01-21', value));
@@ -42,6 +42,8 @@ test('exactly 50 percent in either direction triggers warnings, zero remains a s
     assert.equal(!!consumptionWarning(assessment), !!expected);
   }
   const zero = row('1404-01-21', 100);
-  assert.match(consumptionWarning(assessReading(history, zero)), /خراب/);
+  const warning = consumptionWarning(assessReading(history, zero));
+  assert.match(warning, /صفر/);
+  assert.doesNotMatch(warning, /خراب/);
   assert.equal(averages([...history, zero]).averageDailyConsumption, 10);
 });

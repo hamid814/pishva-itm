@@ -1,7 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { report } from '../client/src/components/pages/users/fileReport.js';
+import { readingVolumes, report } from '../client/src/components/pages/users/fileReport.js';
 import { available } from '../src/utils/paymentAllocation.js';
+
+test('reading trend keeps separate dates, previous baseline, and zero consumption', () => {
+  const rows = [99100,100000,100075,100125,100130,100130].map((value, i) => ({
+    value, subscription: 'a', readingDate: '1405-' + ['08-01','09-01','09-15','09-25','09-28','09-29'][i],
+  }));
+  const meters = [{ _id: 'a' }, { _id: 'b' }];
+  assert.deepEqual(readingVolumes(rows, meters).map(p => p[1]), [900,75,50,5,0]);
+  rows.push({ ...rows[0], subscription: 'b', value: 50 }, { ...rows[2], subscription: 'b', value: 60 });
+  const points = readingVolumes(rows, meters, '1405-09-15', '1405-09-25');
+  assert.deepEqual(points.map(p => p[1]), [85,50]);
+  assert.equal(points[0][2].length, 2);
+  assert.deepEqual(readingVolumes(rows, [meters[1]]).map(p => p[1]), [10]);
+  assert.deepEqual(readingVolumes(rows.slice(0,1), meters), []);
+});
 
 const line = { _id: 'l', serviceCode: 'water', contracts: ['a','b'], sourceId: 's',
   total: 100, paid: 30, quantity: 12, water: { start: '1404-01-01', end: '1404-02-01' } };

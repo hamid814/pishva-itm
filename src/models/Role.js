@@ -28,6 +28,12 @@ const roleSchema = new mongoose.Schema({
 roleSchema.statics.catalog = async function () {
   const roles = await this.find().lean();
   for (const role of roles) {
+    // Existing protected superusers cannot edit their own role to add new grants.
+    if (role.code === 'superuser') {
+      for (const grant of Object.values(permissions).filter(p => p.startsWith('tax.'))) {
+        if (!role.permissions.includes(grant)) role.permissions.push(grant);
+      }
+    }
     // Legacy roles lack the marker. An explicit revocation must survive subsequent logins.
     if (!role.companyAccountsConfigured && ['contractor', 'superuser'].includes(role.code) &&
         !role.permissions.includes(permissions.readCompanyAccounts)) {

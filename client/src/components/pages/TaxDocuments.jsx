@@ -198,6 +198,7 @@ function SalePreview({ path, id }) {
     e.preventDefault();
     const body = Object.fromEntries(new FormData(e.currentTarget));
     body.setm = Number(body.setm);
+    body.checkEnvelope = body.checkEnvelope === 'on';
     setBusy(true);
     setError('');
     setResult(null);
@@ -219,12 +220,21 @@ function SalePreview({ path, id }) {
             <option value="2">نسیه</option><option value="3">نقدی و نسیه</option>
           </select>
         </label>
+        <label className="flex items-center gap-2 sm:col-span-2">
+          <input type="checkbox" name="checkEnvelope" />
+          آزمون امضا و رمزنگاری با کلیدهای موقت روی سرور نیما
+        </label>
         <Button type="submit" className="self-end">{busy ? 'در حال تطبیق…' : 'ساخت پیش‌نمایش بدون ارسال'}</Button>
       </fieldset>
     </form>
     {error && <p role="alert" className="text-destructive">{error}</p>}
     {result && <div className="space-y-2">
       <p>جمع {money(result.invoice.header.tbill)} ریال · {result.invoice.body.length} ردیف · {result.invoice.payments.length} پرداخت</p>
+      {result.envelopeCheck && <p role="status" className="rounded-md border p-3">
+        {result.envelopeCheck.verified
+          ? 'امضا و بازیابی متن با کلیدهای آزمایشی موفق بود. سازمان مالیاتی این صورتحساب را بررسی نکرده است.'
+          : 'آزمون محلی کامل نشد. دوباره تلاش کنید و دسترسی سرور به OpenSSL را بررسی کنید.'}
+      </p>}
       {result.warnings.map(w => <p role="alert" key={w}>{w}</p>)}
       <pre dir="ltr" className="max-h-96 overflow-auto rounded-md bg-muted p-3 text-left text-xs">{JSON.stringify(result.invoice, null, 2)}</pre>
     </div>}

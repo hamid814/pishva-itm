@@ -1,3 +1,5 @@
+import { superuserOnly } from '../controllers/systemSettingsController.js';
+import { TaxSubmission } from '../models/TaxDocuments.js';
 import { checkEnvelope } from '../services/moadian/envelopeCheck.js';
 import Payment from '../models/Payment.js';
 import User from '../models/User.js';
@@ -44,7 +46,7 @@ router.get('/', async (req, res) => {
   if (row && row.companyId !== res.locals.taxCompany) return res.sendStatus(409);
   res.json({ last: row?.last ?? null });
 });
-router.put('/', async (req, res) => {
+router.put('/', superuserOnly, async (req, res) => {
   const { taxCompany: companyId, memory: _id } = res.locals;
   const last = parseLastSerial(normalizeDigits(typeof req.body?.last === 'string' ? req.body.last : '').trim());
   makeTaxId(_id, Date.now(), last + 1);
@@ -63,6 +65,8 @@ router.put('/', async (req, res) => {
 router.get('/preview/:id', async (req, res) => {
   const { taxCompany: companyId, memory } = res.locals;
   if (!/^[a-f0-9]{24}$/i.test(req.params.id)) return res.sendStatus(400);
+  if (await TaxSubmission.exists({ companyId, invoice: req.params.id }))
+    return res.status(409).json({ message: 'این سند سابقه ارسال دارد.' });
   const draft = await TaxInvoice.findOne({ _id: req.params.id, companyId, status: 'draft',
     sentViaSepidar: { $ne: true } }).lean();
   if (!draft || !await Bill.exists({ _id: draft.bill, status: { $in: ['issued','partial','paid'] },
@@ -76,6 +80,8 @@ router.get('/preview/:id', async (req, res) => {
 router.post('/sale-preview/:id', async (req, res) => {
   const { taxCompany: companyId, memory } = res.locals;
   if (!/^[a-f0-9]{24}$/i.test(req.params.id)) return res.sendStatus(400);
+  if (await TaxSubmission.exists({ companyId, invoice: req.params.id }))
+    return res.status(409).json({ message: 'این سند سابقه ارسال دارد.' });
   const draft = await TaxInvoice.findOne({ _id: req.params.id, companyId, status: 'draft',
     sentViaSepidar: { $ne: true } }).lean();
   if (!draft) return res.status(409).json({ message: 'وضعیت ارسال پیش‌نویس را بررسی کنید.' });

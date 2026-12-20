@@ -60,41 +60,48 @@ function paymentRows(records, bill, warnings) {
 
 export function previewSale({ draft, bill, seller, buyer, records, input, memory, serial, now }) {
   check(draft && draft.status === 'draft' && !draft.sentViaSepidar, 'پیش‌نویس مجاز نیست یا از سپیدار ارسال شده است.');
-  check(bill && ['issued','partial','paid'].includes(bill.status) && !bill.settlementOf && !bill.settledBy &&
-    String(draft.bill) === String(bill._id) && String(draft.contractor) === String(bill.contractor) &&
-    buyer && String(buyer._id) === String(draft.contractor) && buyer.nationalId === draft.buyerId &&
-    digits(seller?.nationalId) === draft.companyId, 'شرکت، خریدار یا وضعیت قبض تغییر کرده است.');
+  const manual = draft.source === 'manual';
   const { subtotal, tax, total } = draft;
-  check([subtotal, tax, total, bill.paid].every(money) && subtotal > 0 && subtotal + tax === total &&
-    total === bill.total && tax === bill.tax && subtotal === bill.subtotal && bill.paid <= total,
-    'جمع پیش‌نویس با قبض تطابق ندارد.');
-  const identity = parties(seller, buyer, input);
   const warnings = new Set();
-  const payments = paymentRows(records, bill, warnings);
-  check(payments.reduce((s,p) => s + p.pv, 0) === bill.paid, 'مبالغ تخصیص‌یافته با پرداخت ثبت‌شده قبض برابر نیست.');
-  const setm = input.setm;
-  check(setm === (bill.paid === 0 ? 2 : bill.paid === total ? 1 : 3),
-    'روش تسویه انتخابی با پرداخت‌های تخصیص‌یافته به قبض سازگار نیست.');
-  const cap = share(subtotal, bill.paid, total);
+  check(digits(seller?.nationalId) === draft.companyId, 'شرکت تغییر کرده است.');
+  if (!manual) {
+    check(bill && ['issued','partial','paid'].includes(bill.status) && !bill.settlementOf && !bill.settledBy &&
+      String(draft.bill) === String(bill._id) && String(draft.contractor) === String(bill.contractor) &&
+      buyer && String(buyer._id) === String(draft.contractor) && buyer.nationalId === draft.buyerId &&
+      total === bill.total && tax === bill.tax && subtotal === bill.subtotal, 'خریدار یا وضعیت قبض تغییر کرده است.');
+  }
+  const paid = manual ? draft.paid : bill.paid;
+  check([subtotal, tax, total, paid].every(money) && subtotal > 0 && subtotal + tax === total && paid <= total,
+    'جمع پیش‌نویس معتبر نیست.');
+  const identity = manual ? parties(seller, {naturalOrLegal:draft.naturalOrLegal,nationalId:draft.buyerId}, draft)
+    : parties(seller,buyer,input);
+  const payments = manual ? (paid ? [{ pmt:draft.pmt, pv:paid, ...(draft.trn && {trn:draft.trn}) }] : [])
+    : paymentRows(records,bill,warnings);
+  check(payments.reduce((s,p) => s + p.pv, 0) === paid, 'مبالغ تخصیص‌یافته با پرداخت ثبت‌شده برابر نیست.');
+  const setm = manual ? draft.setm : input.setm;
+  check(setm === (paid === 0 ? 2 : paid === total ? 1 : 3),'روش تسویه با مبلغ دریافتی سازگار نیست.');
+  const cap = share(subtotal, paid, total);
   if (setm === 3) check(cap > 0 && cap < subtotal, 'سهم نقدی و نسیه باید هر دو مثبت باشند.');
   const body = draft.lines.map(l => {
     check([l.amount, l.tax, l.rate, l.total, l.basisPoints].every(money) && l.basisPoints <= 10000 &&
       l.amount + l.tax === l.total && Number.isFinite(l.quantity) && l.quantity > 0 &&
       /^\d{13}$/.test(l.sstid) && (!l.mu || /^\d{1,8}$/.test(l.mu)), 'اطلاعات ردیف ناقص است.');
-    check(amountMatches(l.quantity, l.rate, l.amount), 'تعداد و بهای واحد با مبلغ ردیف سازگار نیست · ' + l.title);
+    const gross = manual ? l.gross : l.amount;
+    const discount = manual ? l.discount : 0;
+    check(money(gross) && money(discount) && gross - discount === l.amount && amountMatches(l.quantity, l.rate, gross), 'تعداد و بهای واحد با مبلغ ردیف سازگار نیست · ' + l.title);
     const diff = Math.abs(share(l.amount, l.basisPoints, 10000) - l.tax);
     check(!diff || (l.rounding && diff === 1), 'مالیات ردیف نیازمند بررسی است · ' + l.title);
     if (diff) warnings.add('اختلاف گرد کردن مالیات آبونمان به بررسی نیاز دارد.');
     return { sstid: l.sstid, sstt: l.title, ...(l.mu && { mu: l.mu }), am: l.quantity, fee: l.rate,
-      prdis: l.amount, dis: 0, adis: l.amount, vra: l.basisPoints / 100, vam: l.tax,
+      prdis: gross, dis: discount, adis: l.amount, vra: l.basisPoints / 100, vam: l.tax,
       ...(setm === 3 && { cop: share(l.total, cap, subtotal), vop: share(l.tax, cap, subtotal) }),
       tsstam: l.total };
   });
   const sum = key => body.reduce((n, l) => n + l[key], 0);
   check(sum('adis') === subtotal && sum('vam') === tax && sum('tsstam') === total, 'جمع ردیف‌ها با سرآمد مغایرت دارد.');
-  if (setm === 3 && sum('cop') !== bill.paid) warnings.add('گرد کردن سهم نقدی با مبلغ دریافتی اختلاف دارد.');
+  if (setm === 3 && sum('cop') !== paid) warnings.add('گرد کردن سهم نقدی با مبلغ دریافتی اختلاف دارد.');
   const header = { ...makeTaxId(memory, now, serial), inty: 1, inp: 1, ins: 1, ...identity,
-    tprdis: subtotal, tdis: 0, tadis: subtotal, tvam: tax, todam: 0, tbill: total, setm,
+    tprdis: sum('prdis'), tdis: sum('dis'), tadis: subtotal, tvam: tax, todam: 0, tbill: total, setm,
     ...(setm === 3 && { cap, insp: subtotal - cap, tvop: sum('vop') }) };
   return { preview: true, invoice: { header, body, payments }, warnings: [...warnings] };
 }

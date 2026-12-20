@@ -2,6 +2,21 @@
 import { createPrivateKey, sign, X509Certificate } from 'node:crypto';
 
 const base = 'https://tp.tax.gov.ir/requestsmanager/api/v2/';
+// Connectivity only. Never return the challenge or attach credentials.
+export async function probeNetwork(request = fetch) {
+  try {
+    const response = await request(base + 'nonce', {
+      method:'GET', headers:{Accept:'application/json'}, redirect:'error',
+      cache:'no-store', signal:AbortSignal.timeout(12000),
+    });
+    if (!response.ok) return 'http';
+    const data = await response.json().catch(()=>null);
+    return typeof data?.nonce === 'string' && data.nonce.trim() && !data.errors?.length ? 'ok' : 'invalid';
+  } catch (error) {
+    return error?.name === 'TimeoutError' ? 'timeout' : 'offline';
+  }
+}
+
 function session({ clientId, certificate, privateKey, passphrase }, request) {
   if (!/^[A-Z0-9]{6}$/.test(clientId ?? '')) throw new Error('Invalid fiscal ID');
   const cert = new X509Certificate(certificate);

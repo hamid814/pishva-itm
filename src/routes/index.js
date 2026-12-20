@@ -1,3 +1,4 @@
+import { taxWorkspace } from '../controllers/taxWorkspace.js';
 import taxDocuments from './taxDocuments.js';
 import { keyTools } from '../services/moadian/keyTools.js';
 import { taxProfile } from '../controllers/taxProfileController.js';
@@ -52,7 +53,8 @@ router.get('/bank-accounts/company', protect, requirePasswordChanged, authorize(
 router.get('/bank-accounts', protect, requirePasswordChanged, superuserOnly, listAccounts);
 router.post('/bank-accounts', protect, requirePasswordChanged, superuserOnly, saveAccount);
 router.put('/bank-accounts/:id', protect, requirePasswordChanged, superuserOnly, saveAccount);
-router.use('/tax-documents/:companyId', protect, requirePasswordChanged, superuserOnly, taxDocuments);
+router.get('/tax-workspace', protect, requirePasswordChanged, authorize(p.taxRead), taxWorkspace);
+router.use('/tax-documents/:companyId', protect, requirePasswordChanged, authorize(p.taxRead), taxDocuments);
 router.post('/system-settings/tax/keys', protect, requirePasswordChanged, superuserOnly, keyTools);
 router.route('/system-settings/tax')
   .all(protect, requirePasswordChanged, superuserOnly)

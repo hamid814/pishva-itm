@@ -90,9 +90,12 @@ router.post('/sale-preview/:id', async (req, res) => {
   if (!row) return res.status(409).json({ message: 'شمارنده حافظه تنظیم نشده است.' });
   const result = previewSale({ draft, seller: settings?.company, bill, buyer, records, input: req.body ?? {},
     memory, serial: row.last + 1, now: Date.now() });
-  if (req.body?.checkEnvelope === true) {
+  const scenario = req.body?.simulation;
+  if (scenario && !['success','reject','lost','pending'].includes(scenario))
+    return res.status(400).json({ message: 'آزمون انتخاب‌شده معتبر نیست.' });
+  if (req.body?.checkEnvelope === true || scenario) {
     try {
-      result.envelopeCheck = await checkEnvelope(result.invoice);
+      result.envelopeCheck = await checkEnvelope(result.invoice, scenario);
     } catch {
       // Never forward child-process errors or OpenSSL stdout.
       result.envelopeCheck = { localOnly: true, verified: false };

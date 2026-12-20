@@ -66,6 +66,7 @@ function Editor() {
         <Button type="submit">ذخیره اطلاعات شرکت</Button>
       </fieldset>
     </form>
+    <TaxSettings key={data.company?.nationalId || 'empty'} />
     {[false, true].map(smart => <form key={String(smart)} onSubmit={e => save(e, smart ? '/water/smart-bills/rules' : '/system-settings')}>
       <fieldset disabled={busy} className="space-y-4 rounded-xl border bg-card p-4">
         <h2 className="font-bold">{smart ? 'صدور هوشمند آب' : 'مصرف آب، قبوض و پرداخت'}</h2>
@@ -96,4 +97,64 @@ function Editor() {
       </article>)}
     </details>
   </main>;
+}
+
+const taxUrl = '/system-settings/tax';
+const loadTax = (_, signal) => api(taxUrl, { signal, cache: 'no-store' });
+const failures = {
+  CERTIFICATE_REQUIRED: 'گواهی X.509 روی سرور ثبت نشده است.',
+  PRIVATE_KEY_REQUIRED: 'کلید خصوصی روی سرور ثبت نشده است.',
+  INVALID_CREDENTIALS_OR_MEMORY_ID: 'کلید، گواهی یا شناسه حافظه را بررسی کنید.',
+  SERVER_CHECK_FAILED: 'بررسی سرور مؤدیان ناموفق بود. اعتبار گواهی و دسترسی شبکه را بررسی کنید.',
+  OWNER_MISMATCH: 'شناسه ملی صاحب حافظه با شرکت یکسان نیست.',
+  MEMORY_NOT_ACTIVE: 'حافظه مالیاتی فعال نیست.',
+  MEMORY_CHECK_FAILED: 'استعلام حافظه ناموفق بود.',
+};
+
+function TaxSettings() {
+  const { data, error, reload } = useRequest(loadTax);
+  const [saved, setSaved] = useState(null);
+  const [draft, setDraft] = useState(null);
+  const [busy, setBusy] = useState('');
+  const [message, setMessage] = useState('');
+  const profile = saved ?? data;
+  const memoryId = draft ?? profile?.memoryId ?? '';
+  async function run(method) {
+    setBusy(method);
+    setMessage('');
+    try {
+      const result = await api(taxUrl, { method, body: { memoryId, companyId: profile.companyId } });
+      if (method === 'PUT') {
+        setSaved(result);
+        setDraft(null);
+        setMessage('شناسه حافظه ذخیره شد. اتصال هنوز بررسی نشده است.');
+      } else {
+        setMessage(result.verified ? 'اتصال موفق بود. حافظه فعال و متعلق به شرکت است.' :
+          failures[result.reason] ?? 'اتصال تأیید نشد.');
+      }
+    } catch (e) { setMessage(e.message); }
+    finally { setBusy(''); }
+  }
+  return <section className="space-y-3 rounded-xl border bg-card p-4 leading-7">
+    <h2 className="font-bold">سامانه مؤدیان · اتصال مستقیم نسخه ۲</h2>
+    <p className="text-muted-foreground">آزمون فقط اطلاعات سرور و حافظه را می‌خواند. ارسال صورتحساب غیرفعال است.</p>
+    {error ? <p role="alert">{error} <Button onClick={reload}>تلاش مجدد</Button></p> : !profile ?
+      <p>در حال دریافت اطلاعات…</p> :
+      <fieldset disabled={!!busy} className="space-y-3">
+        <p>شناسه ملی شرکت <bdi>{profile.companyId}</bdi> · کلید خصوصی {profile.hasKey ? 'ثبت شده' : 'ثبت نشده'}</p>
+        <p>گواهی X.509 · {profile.certStatus} {profile.expiry &&
+          ' · انقضا ' + new Date(profile.expiry).toLocaleString('fa-IR', { timeZone: 'Asia/Tehran' })}</p>
+        <label className="block max-w-xs">شناسه یکتای حافظه مالیاتی
+          <Input dir="ltr" maxLength={6} value={memoryId} autoComplete="off"
+            onChange={e => { setDraft(e.target.value.toUpperCase()); setMessage(''); }} />
+        </label>
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" disabled={memoryId.length !== 6 || memoryId === profile.memoryId}
+            onClick={() => run('PUT')}>{busy === 'PUT' ? 'در حال ذخیره…' : 'ذخیره شناسه'}</Button>
+          <Button type="button" variant="outline" disabled={!memoryId || memoryId !== profile.memoryId}
+            onClick={() => run('POST')}>{busy === 'POST' ? 'در حال استعلام…' : 'آزمون اتصال'}</Button>
+        </div>
+      </fieldset>}
+    <p role="status">{message}</p>
+  </section>;
 }

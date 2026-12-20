@@ -1,0 +1,109 @@
+import { useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import api from '@/lib/api';
+import { useRequest } from './water/water';
+
+const money = v => v.toLocaleString('fa-IR');
+const statuses = { pending: 'در انتظار', accepted: 'پذیرفته شده', rejected: 'رد شده', unknown: 'نامشخص' };
+const load = (url, signal) => api(url, { signal, cache: 'no-store' });
+
+export default function TaxDocuments({ companyId }) {
+  const url = '/tax-documents/' + companyId;
+  const { data, error, reload } = useRequest(load, url);
+  const [service, choose] = useState('');
+  const [number, setNumber] = useState('');
+  const [view, show] = useState(null);
+  const [message, notify] = useState('');
+  const [busy, setBusy] = useState(false);
+  const current = data?.products.find(p => p.service === service);
+  const draft = view?.draft;
+
+  async function run(task) {
+    notify('');
+    setBusy(true);
+    try { await task(); }
+    catch (e) { notify(e.message); }
+    finally { setBusy(false); }
+  }
+  function saveProduct(e) {
+    e.preventDefault();
+    const body = Object.fromEntries(new FormData(e.currentTarget));
+    body.active = body.active === 'on';
+    run(async () => {
+      await api(url + '/products/' + service, { method: 'PUT', body });
+      show(null);
+      notify('تنظیمات خدمت ذخیره شد. پیش‌نویس‌های قبلی بدون تغییر باقی ماندند.');
+      reload();
+    });
+  }
+  function preview(version) {
+    run(async () => {
+      show(null);
+      const result = await api(url + '/drafts', { method: 'POST', body: { number, version } });
+      show(result);
+      if (version) { notify('پیش‌نویس ذخیره شد. صورتحساب ارسال نشده است.'); reload(); }
+    });
+  }
+  function openBill(value) {
+    run(async () => {
+      show(null);
+      setNumber(value);
+      show(await api(url + '/drafts/' + encodeURIComponent(value.trim())));
+    });
+  }
+  if (error) return <p role="alert">{error} <Button onClick={reload}>تلاش مجدد</Button></p>;
+  if (!data) return <p>در حال دریافت فهرست خدمات…</p>;
+  return <fieldset disabled={busy} className="space-y-4 rounded-xl border bg-card p-4 leading-7">
+    <legend className="px-2 font-bold">کالا و خدمات مالیاتی و پیش‌نویس‌ها</legend>
+    <p>شناسه و نرخ هر خدمت را با <a className="underline" href="https://stuffid.tax.gov.ir/" target="_blank" rel="noreferrer">مرجع کالا و خدمات</a> تطبیق دهید. ذخیره در نیما به معنی تأیید سازمان نیست.</p>
+    <label className="block">خدمت نیما
+      <select className="block w-full rounded-md border bg-background p-2" value={service}
+        onChange={e => { choose(e.target.value); notify(''); }}>
+        <option value="">انتخاب خدمت</option>
+        {data.services.map(s => {
+          const p = data.products.find(item => item.service === s._id);
+          return <option key={s._id} value={s._id}>{s.title} ({s.unit}) · {p ? p.sstid + (p.active ? ' · فعال' : ' · غیرفعال') : 'تنظیم نشده'}</option>;
+        })}
+      </select>
+    </label>
+    {service && <form key={service + JSON.stringify(current)} onSubmit={saveProduct} className="grid gap-3 sm:grid-cols-3">
+      <label>شناسه ۱۳ رقمی<Input dir="ltr" name="sstid" required maxLength={13} inputMode="numeric" defaultValue={current?.sstid} /></label>
+      <label>کد واحد (اختیاری)<Input dir="ltr" name="mu" inputMode="numeric" maxLength={8} defaultValue={current?.mu} /></label>
+      <label>نرخ ارزش افزوده (%)<Input dir="ltr" required name="rate" inputMode="decimal" defaultValue={current ? current.basisPoints / 100 : ''} /></label>
+      <label><input type="checkbox" name="active" defaultChecked={current?.active ?? true} /> فعال برای پیش‌نویس</label>
+      <Button type="submit">ذخیره تنظیمات خدمت</Button>
+    </form>}
+    <div className="space-y-2 border-t pt-3">
+      <h3 className="font-bold">پیش‌نویس از روی قبض صادرشده</h3>
+      <label>شماره قبض<Input dir="ltr" className="max-w-xs" value={number} maxLength={40}
+        onChange={e => { setNumber(e.target.value); show(null); notify(''); }} /></label>
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" disabled={!number.trim()} onClick={() => preview()}>پیش‌نمایش</Button>
+        <Button type="button" variant="outline" disabled={!number.trim()} onClick={() => openBill(number)}>بازیابی پیش‌نویس</Button>
+      </div>
+    </div>
+    <p role="status">{busy ? 'در حال بررسی…' : message}</p>
+    {draft && <article className="space-y-2 rounded-lg border p-3">
+      <strong>{view.version ? 'پیش‌نمایش' : 'پیش‌نویس ذخیره‌شده'} · {draft.buyer} · <bdi>{draft.number}</bdi> · <bdi>{draft.issuedOn}</bdi></strong>
+      {view.cancelled && <p role="alert">قبض مبنا دیگر معتبر نیست یا تسویه اصلاحی دارد.</p>}
+      <div className="overflow-auto"><table className="w-full whitespace-nowrap text-right [&_td]:p-2 [&_th]:p-2">
+        <thead><tr>{['خدمت','شناسه','مقدار','مبلغ پایه','درصد','مالیات','جمع ریال'].map(h => <th key={h}>{h}</th>)}</tr></thead>
+        <tbody>{draft.lines.map((l,i) => <tr key={i} className="border-t">
+          <td>{l.title}</td><td>{l.sstid}</td><td>{money(l.quantity)} {l.unit}</td><td>{money(l.amount)}</td>
+          <td>{money(l.basisPoints / 100)}</td><td>{money(l.tax)}</td><td>{money(l.total)}</td>
+        </tr>)}</tbody>
+      </table></div>
+      <p>پایه {money(draft.subtotal)} · مالیات {money(draft.tax)} · جمع {money(draft.total)} ریال</p>
+      {draft.lines.some(l => l.rounding) && <p>اختلاف گرد کردن یک ریال در آبونمان طبق قبض حفظ شد.</p>}
+      {view.version && <Button onClick={() => preview(view.version)}>ذخیره پیش‌نویس بدون ارسال</Button>}
+      {view.history && <p>سوابق ارسال · {view.history.length ? view.history.length : 'ارسالی ثبت نشده است'}</p>}
+      {view.history?.map(h => <p key={h._id}>{new Date(h.createdAt).toLocaleString('fa-IR')} · {statuses[h.status]} {h.reference} {h.errorCode}</p>)}
+    </article>}
+    <details><summary className="cursor-pointer">آخرین پیش‌نویس‌ها (حداکثر ۲۰ مورد)</summary>
+      {!data.drafts.length && <p>پیش‌نویسی ذخیره نشده است.</p>}
+      {data.drafts.map(d => <button type="button" className="block w-full border-t py-2 text-right hover:underline" key={d._id}
+        onClick={() => openBill(d.number)}><bdi>{d.number}</bdi> · {d.buyer} · {money(d.total)} ریال</button>)}
+    </details>
+  </fieldset>;
+}

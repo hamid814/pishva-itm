@@ -25,6 +25,7 @@ const common = {
   status: { type: String, enum: ['draft'], default: 'draft' },
 };
 const invoice = new mongoose.Schema({
+  naturalOrLegal: { type:String, enum:['legal','natural'] }, tinb:String, bpc:String,
   ...common, bill: ref('Bill'), contractor: ref('User'),
   lines: { type: [line], validate: rows => rows.length > 0 },
 }, { timestamps:true });

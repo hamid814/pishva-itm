@@ -18,6 +18,10 @@ const invoice = new mongoose.Schema({
   companyId, bill: ref('Bill'), number: String, issuedOn: String, contractor: ref('User'),
   buyer: String, buyerId: String, lines: { type: [line], validate: rows => rows.length > 0 },
   subtotal: Number, tax: Number, total: Number, createdBy: ref('User'),
+  sentViaSepidar: { type: Boolean, default: false },
+  sepidarChanges: { type: [new mongoose.Schema({
+    marked: Boolean, by: ref('User'), at: Date,
+  }, { _id: false })], select: false, default: undefined },
   status: { type: String, enum: ['draft'], default: 'draft' },
 }, { timestamps: true });
 invoice.index({ companyId: 1, bill: 1 }, { unique: true });
@@ -32,4 +36,11 @@ submission.index({ companyId: 1, invoice: 1, createdAt: -1 });
 
 export const TaxProduct = mongoose.model('TaxProduct', product);
 export const TaxInvoice = mongoose.model('TaxInvoice', invoice);
+// Guard new attempts only. Keep existing submission history readable.
+submission.pre('validate', async function () {
+  if (this.isNew && this.invoice && this.companyId &&
+      !await TaxInvoice.exists({ _id: this.invoice, companyId: this.companyId, sentViaSepidar: { $ne: true } })) {
+    this.invalidate('invoice', 'صورتحساب نامعتبر است یا از سپیدار ارسال شده است.');
+  }
+});
 export const TaxSubmission = mongoose.model('TaxSubmission', submission);

@@ -23,7 +23,7 @@ router.get('/', async (req, res) => {
   const [services, products, drafts] = await Promise.all([
     Service.find().select('title unit isActive').sort({ title: 1 }).lean(),
     TaxProduct.find({ companyId }).select('service sstid mu basisPoints active').lean(),
-    TaxInvoice.find({ companyId }).sort({ createdAt: -1 }).limit(20).select('number issuedOn buyer total').lean(),
+    TaxInvoice.find({ companyId }).sort({ createdAt: -1 }).limit(20).select('number issuedOn buyer total sentViaSepidar').lean(),
   ]);
   res.json({ services, products, drafts });
 });
@@ -54,8 +54,27 @@ router.post('/drafts', async (req, res) => {
   if (req.body.version === undefined) return res.json({ draft, version });
   if (version !== req.body.version)
     return res.status(409).json({ message: 'اطلاعات تغییر کرده است. پیش‌نمایش را دوباره بگیرید.' });
-  const saved = await TaxInvoice.create({ ...draft, createdBy: req.user._id });
+  const { sentViaSepidar = false } = req.body;
+  if (typeof sentViaSepidar !== 'boolean') throw new InputError('وضعیت ارسال نامعتبر است.');
+  const saved = await TaxInvoice.create({ ...draft, createdBy: req.user._id, sentViaSepidar,
+    sepidarChanges: sentViaSepidar ? [{ marked: true, by: req.user._id, at: new Date() }] : undefined });
   res.status(201).json({ draft: saved, history: [] });
+});
+
+router.patch('/drafts/:id/sepidar', async (req, res) => {
+  const companyId = res.locals.taxCompany;
+  const marked = req.body?.sentViaSepidar;
+  if (!/^[a-f0-9]{24}$/i.test(req.params.id) || typeof marked !== 'boolean')
+    throw new InputError('وضعیت ارسال نامعتبر است.');
+  const updated = await TaxInvoice.findOneAndUpdate({
+    _id: req.params.id, companyId, status: 'draft',
+    sentViaSepidar: marked ? { $ne: true } : true,
+  }, {
+    $set: { sentViaSepidar: marked },
+    $push: { sepidarChanges: { marked, by: req.user._id, at: new Date() } },
+  }, { new: true, runValidators: true }).select('sentViaSepidar').lean();
+  if (!updated) return res.status(409).json({ message: 'وضعیت تغییر کرده است. پیش‌نویس را دوباره باز کنید.' });
+  res.json({ sentViaSepidar: updated.sentViaSepidar });
 });
 
 router.get('/drafts/:number', async (req, res) => {

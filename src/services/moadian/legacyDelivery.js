@@ -5,6 +5,18 @@ import { makeTaxId } from './taxId.js';
 
 const base = 'https://tp.tax.gov.ir/req/api/self-tsp/';
 const uuid = v => typeof v==='string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(v);
+// UID is ours (UUID). The server's tracking number is an opaque identifier.
+function tracking(value) {
+  if (Number.isSafeInteger(value) && value>0) return String(value);
+  if (typeof value!=='string') return null;
+  const text = value.trim();
+  return /^[A-Za-z0-9][A-Za-z0-9_-]{7,127}$/.test(text) ? text : null;
+}
+function sameId(a,b) {
+  if (typeof a!=='string' || typeof b!=='string') return false;
+  const compact = s=>s.trim().replaceAll('-','').toLowerCase();
+  return (uuid(a.trim()) || /^[0-9a-f]{32}$/i.test(a.trim())) && compact(a)===compact(b);
+}
 const unknown = errorCode=>({status:'unknown',errorCode});
 const safeCode = v=>typeof v==='string' && /^[A-Za-z0-9_.-]{1,48}$/.test(v) ? v : 'FAILED';
 
@@ -42,10 +54,11 @@ export async function submitLegacy(draft,config,input,ledger,request=fetch) {
   try {
     const list = await post(request,'async/normal-enqueue',envelope);
     const item = Array.isArray(list) && list.length===1 && list[0];
-    if (item?.uid===uid) {
-      if (uuid(item.referenceNumber) && !item.errorCode && !item.errorDetail)
-        patch = {status:'pending',reference:item.referenceNumber,errorCode:null};
+    if (sameId(item?.uid,uid)) {
+      if (tracking(item.referenceNumber) && !item.errorCode && !item.errorDetail)
+        patch = {status:'pending',reference:tracking(item.referenceNumber),errorCode:null};
       else if (item.errorCode) patch = unknown(safeCode(String(item.errorCode)));
+      else patch = unknown('RECEIPT_REFERENCE_INVALID');
     }
   } catch { patch = unknown('SEND_UNCONFIRMED'); }
   return ledger.update(row,patch);
@@ -55,11 +68,13 @@ export function inquiryPatch(row,result) {
   const items = result?.packetType==='INQUIRY_RESULT' && result.data;
   if (!Array.isArray(items) || items.length!==1) return unknown('NO_UNIQUE_MATCH');
   const item = items[0];
-  if (item?.uid!==row.uid || !uuid(item.referenceNumber) ||
-      (row.reference && row.reference!==item.referenceNumber) ||
-      (item.fiscalId!==row.memory && !(item.fiscalId==null && item.status==='FAILED' && row.reference)))
-    return unknown('INQUIRY_MISMATCH');
-  const reference = item.referenceNumber;
+  if (!sameId(item?.uid,row.uid)) return unknown('INQUIRY_UID_MISMATCH');
+  const reference = tracking(item.referenceNumber);
+  if (!reference) return unknown('INQUIRY_REFERENCE_INVALID');
+  if (row.reference && row.reference!==reference && !(uuid(row.reference) && sameId(reference,row.reference)))
+    return unknown('INQUIRY_REFERENCE_MISMATCH');
+  if ((typeof item.fiscalId==='string' ? item.fiscalId.trim() : null)!==row.memory && !(item.fiscalId==null && item.status==='FAILED' && row.reference))
+    return unknown('INQUIRY_MEMORY_MISMATCH');
   const data = item.data;
   if (item.status==='IN_PROGRESS') return {reference,status:'pending',errorCode:null};
   if (item.status==='SUCCESS' && (data?.taxResult==='SUCCESS' || data?.success===true) &&

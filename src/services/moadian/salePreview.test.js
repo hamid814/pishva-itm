@@ -1,3 +1,4 @@
+import { reviewId, requireApproval } from './allocation.js';
 import { checkEnvelope } from './envelopeCheck.js';
 import { sealInvoice } from './invoiceEnvelope.js';
 import test from 'node:test';
@@ -90,4 +91,20 @@ test('natural buyer keeps the postal code from the bill draft', () => {
   x.draft.bpc = '0987654321';
   delete x.input.tinb;
   assert.equal(previewSale(x).invoice.header.bpc, x.draft.bpc);
+});
+
+test('numbering binds consent to one draft, fiscal day, serial, values and payment details',()=>{
+  const x = example(11000);
+  const review = reviewId('a',previewSale(x));
+  const consent = {review,confirm:true};
+  const verify = (change={},input=consent,id='a')=>requireApproval(input,id,previewSale({...x,...change}));
+  verify({now:x.now+10});
+  assert.throws(()=>verify({now:x.now+86400000}));
+  assert.throws(()=>verify({serial:x.serial+1}));
+  assert.throws(()=>verify({input:{...x.input,tinb:'22222222222'}}));
+  assert.throws(()=>verify({records:[{...x.records[0],tracking:'999'}]}));
+  assert.throws(()=>verify({},consent,'b'));
+  assert.throws(()=>verify({},{review}));
+  assert.throws(()=>verify({},{...consent,simulation:'success'}));
+  assert.throws(()=>requireApproval(consent,'a',{...previewSale(x),warnings:['check']}));
 });

@@ -32,7 +32,7 @@ function mock(data=info) {
     const example = 'A2HGE9#########GET_TOKEN#1711940931865#false###1711940931865##';
     const expected = login ? example.replace('A2HGE9',config.clientId)
       .replace('1711940931865',requestTraceId).replace('1711940931865',timestamp)
-      : '######A11216###GET_FISCAL_INFORMATION#'+requestTraceId+'#false###'+timestamp+'##';
+      : token+'#######A11216###GET_FISCAL_INFORMATION#'+requestTraceId+'#false###'+timestamp+'##';
     assert(verify('RSA-SHA256',Buffer.from(expected),publicKey,Buffer.from(signature,'base64')));
     if (login) {
       assert.equal(packet.data.username,'A11216');
@@ -86,4 +86,25 @@ test('4011 is reported without exposing response details or retrying',async()=>{
   assert.equal(report.code,'4011');
   assert.equal(report.authenticated,false);
   assert(!JSON.stringify(report).includes(token));
+});
+
+test('memory signature binds the token and a 4011 after login stays a memory error', async()=>{
+  const {request,calls}=mock();
+  const report=await checkLegacyConnection(config,async(url,options)=>{
+    const response=await request(url,options);
+    if (!url.endsWith('/GET_FISCAL_INFORMATION')) return response;
+    const {signature}=JSON.parse(options.body);
+    const {timestamp, requestTraceId}=options.headers;
+    const raw=options.headers.Authorization.slice(7);
+    const fields='#######A11216###GET_FISCAL_INFORMATION#'+requestTraceId+'#false###'+timestamp+'##';
+    for (const prefix of ['Bearer '+raw,'another-token']) {
+      assert(!verify('RSA-SHA256',Buffer.from(prefix+fields),publicKey,Buffer.from(signature,'base64')));
+    }
+    return Response.json({errors:[{code:4011,detail:raw}]},{status:401});
+  });
+  assert.equal(report.authenticated,true);
+  assert.equal(report.reason,'V1_MEMORY');
+  assert.equal(report.code,'4011');
+  assert(!JSON.stringify(report).includes(token));
+  assert.equal(calls.length,3);
 });

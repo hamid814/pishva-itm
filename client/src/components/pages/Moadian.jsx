@@ -47,7 +47,7 @@ function Workspace({ access, tabs, path }) {
           <p className="mt-1 text-xs text-muted-foreground">{data?.name} {data?.memoryId && <>· حافظه <bdi>{data.memoryId}</bdi></>}</p>
         </div>
       </div>
-      <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-3 py-1 text-xs">ارسال واقعی غیرفعال است</span>
+      <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-3 py-1 text-xs">ارسال واقعی فقط با تأیید سوپریوزر پس از شماره‌گذاری</span>
     </header>
     <nav aria-label="بخش‌های مؤدیان" className="flex flex-wrap gap-1 border-b">
       {tabs.map(([title,href]) => <Link key={href} href={href} aria-current={path === href ? 'page' : undefined}

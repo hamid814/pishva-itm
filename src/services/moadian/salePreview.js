@@ -93,7 +93,9 @@ export function previewSale({ draft, bill, seller, buyer, records, input, memory
     const diff = Math.abs(share(l.amount, l.basisPoints, 10000) - l.tax);
     check(!diff || (l.rounding && diff === 1), 'مالیات ردیف نیازمند بررسی است · ' + l.title);
     if (diff) warnings.add('اختلاف گرد کردن مالیات آبونمان به بررسی نیاز دارد.');
-    return { sstid: l.sstid, sstt: l.title, ...(l.mu && { mu: l.mu }), am: l.quantity, fee: l.rate,
+    // Older bill drafts may have the unit label but no mapped tax unit.
+    const mu = l.mu || (!manual && /^متر[\s\u200c]*مکعب$/u.test(String(l.unit).trim()) ? '1647' : '');
+    return { sstid: l.sstid, sstt: l.title, ...(mu && { mu }), am: l.quantity, fee: l.rate,
       prdis: gross, dis: discount, adis: l.amount, vra: l.basisPoints / 100, vam: l.tax,
       ...(setm === 3 && { cop: share(l.total, cap, subtotal), vop: share(l.tax, cap, subtotal) }),
       tsstam: l.total };

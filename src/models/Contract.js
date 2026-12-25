@@ -36,6 +36,7 @@ export const contractFields = {
   },
   businessType: { type: String, trim: true },
   address: { type: String, trim: true },
+  landline: { type:String, trim:true, match:/^0\d{10}$/ },
   street: streetField(),
   plateNumber: { type: String, trim: true },
   contractStartDate: {

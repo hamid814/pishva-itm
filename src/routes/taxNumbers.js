@@ -1,5 +1,8 @@
 import { superuserOnly } from '../controllers/systemSettingsController.js';
-import { TaxSubmission } from '../models/TaxDocuments.js';
+import { reviewId, requireApproval } from '../services/moadian/allocation.js';
+import { InputError } from '../services/moadian/drafts.js';
+import TaxAdjustment from '../models/TaxAdjustment.js';
+import { TaxInvoice, ManualInvoice, TaxSubmission } from '../models/TaxDocuments.js';
 import { checkEnvelope } from '../services/moadian/envelopeCheck.js';
 import Payment from '../models/Payment.js';
 import User from '../models/User.js';
@@ -21,7 +24,7 @@ const counter = new mongoose.Schema({
 }, { timestamps: true });
 const Counter = mongoose.model('TaxSerialCounter', counter);
 
-// Internal only. Future issuer must persist the invoice in this same transaction.
+// Never advance the counter outside the transaction that freezes the invoice.
 export async function nextSerial(memoryId, companyId, session) {
   if (!session?.inTransaction()) throw Error('Invoice transaction required');
   const row = await Counter.findOneAndUpdate(
@@ -44,7 +47,9 @@ router.use(async (req, res, next) => {
 router.get('/', async (req, res) => {
   const row = await Counter.findById(res.locals.memory).lean();
   if (row && row.companyId !== res.locals.taxCompany) return res.sendStatus(409);
-  res.json({ last: row?.last ?? null });
+  const hello = await mongoose.connection.db.admin().command({hello:1});
+  const transactions = !!(hello.setName || hello.msg === 'isdbgrid');
+  res.json({ last: row?.last ?? null, transactions });
 });
 router.put('/', superuserOnly, async (req, res) => {
   const { taxCompany: companyId, memory: _id } = res.locals;
@@ -72,6 +77,7 @@ router.get('/preview/:id', async (req, res) => {
   if (!draft || draft.source !== 'manual' && !await Bill.exists({ _id: draft.bill, status: { $in: ['issued','partial','paid'] },
     settledBy: null, settlementOf: null }))
     return res.status(409).json({ message: 'وضعیت قبض یا ارسال قبلی اجازه شماره‌گذاری نمی‌دهد.' });
+  if (draft.allocation) return res.status(409).json({message:'این سند قبلاً شماره گرفته است.'});
   const row = await Counter.findOne({ _id: memory, companyId }).lean();
   if (!row) return res.status(409).json({ message: 'ابتدا آخرین سریال حافظه را ثبت کنید.' });
   const serial = row.last + 1;
@@ -85,18 +91,9 @@ router.post('/sale-preview/:id', async (req, res) => {
   const draft = await findDraft({ _id: req.params.id, companyId, status: 'draft',
     sentViaSepidar: { $ne: true } });
   if (!draft) return res.status(409).json({ message: 'وضعیت ارسال پیش‌نویس را بررسی کنید.' });
-  const manual = draft.source === 'manual';
-  const [row, settings, bill, buyer, records] = await Promise.all([
-    Counter.findOne({ _id: memory, companyId }).lean(),
-    SystemSettings.findById('system').select('company').lean(),
-    manual ? null : Bill.findById(draft.bill).select('contractor subtotal tax total paid status settledBy settlementOf').lean(),
-    manual ? null : User.findById(draft.contractor).select('nationalId naturalOrLegal').lean(),
-    manual ? [] : Payment.find({ contractor: draft.contractor, status: 'approved', 'allocations.bill': draft.bill })
-      .select('contractor allocations status method amount tracking cheques.status operation._id').sort({ _id: 1 }).lean(),
-  ]);
-  if (!row) return res.status(409).json({ message: 'شمارنده حافظه تنظیم نشده است.' });
-  const result = previewSale({ draft, seller: settings?.company, bill, buyer, records, input: req.body ?? {},
-    memory, serial: row.last + 1, now: Date.now() });
+  if (draft.allocation) return res.status(409).json({message:'این سند قبلاً شماره گرفته است.'});
+  const result = await buildSale(draft,memory,req.body ?? {});
+  result.review = reviewId(draft._id,result);
   const scenario = req.body?.simulation;
   if (scenario && !['success','reject','lost','pending'].includes(scenario))
     return res.status(400).json({ message: 'آزمون انتخاب‌شده معتبر نیست.' });
@@ -111,7 +108,58 @@ router.post('/sale-preview/:id', async (req, res) => {
   res.json(result);
 });
 
+async function buildSale(draft,memory,input,session=null) {
+  const manual = draft.source === 'manual';
+  const row = await Counter.findOne({_id:memory,companyId:draft.companyId}).session(session).lean();
+  if (!row) throw new InputError('شمارنده حافظه تنظیم نشده است.');
+  const settings = await SystemSettings.findById('system').select('company').session(session).lean();
+  // Queries on a single MongoDB transaction must run sequentially.
+  const bill = manual ? null : await Bill.findById(draft.bill)
+    .select('contractor subtotal tax total paid status settledBy settlementOf').session(session).lean();
+  const buyer = manual ? null : await User.findById(draft.contractor)
+    .select('nationalId naturalOrLegal').session(session).lean();
+  const records = manual ? [] : await Payment.find({ contractor:draft.contractor, status:'approved', 'allocations.bill':draft.bill })
+    .select('contractor allocations status method amount tracking cheques.status operation._id')
+    .sort({_id:1}).session(session).lean();
+  return previewSale({draft,seller:settings?.company,bill,buyer,records,input,memory,serial:row.last+1,now:Date.now()});
+}
+
+router.post('/allocate/:id', superuserOnly, async (req,res) => {
+  const {taxCompany:companyId,memory} = res.locals;
+  const id = req.params.id;
+  if (!/^[a-f0-9]{24}$/i.test(id) || req.body?.confirm !== true)
+    throw new InputError('تأیید صریح شماره‌گذاری لازم است.');
+  const result = await mongoose.connection.transaction(async session=>{
+    const draft = await findDraft({_id:id,companyId,status:'draft',sentViaSepidar:{$ne:true}},session);
+    if (!draft) throw new InputError('سند پیدا نشد یا از سپیدار ارسال شده است.');
+    if (draft.allocation) {
+      if (draft.allocation.memory !== memory) throw new InputError('سند قبلاً با حافظه دیگری شماره گرفته است.');
+      return {allocation:draft.allocation,reused:true};
+    }
+    if (!await TaxProfile.exists({_id:companyId,memoryId:memory}).session(session) ||
+        await TaxSubmission.exists({companyId,invoice:id}).session(session) ||
+        await TaxAdjustment.exists({companyId,invoice:id,taxid:{$type:'string'}}).session(session))
+      throw new InputError('حافظه تغییر کرده یا سند سابقه ثبت دارد.');
+    const sale = await buildSale(draft,memory,req.body,session);
+    requireApproval(req.body,id,sale);
+    const {invoice} = sale;
+    const {taxid,indatim} = invoice.header;
+    const serial = await nextSerial(memory,companyId,session);
+    if (makeTaxId(memory,indatim,serial).taxid !== taxid)
+      throw new InputError('شمارنده تغییر کرده است. پیش‌نمایش را تکرار کنید.');
+    const allocation = {memory,serial,taxid,issuedAt:new Date(indatim),actor:req.user._id,invoice};
+    const Model = draft.source === 'manual' ? ManualInvoice : TaxInvoice;
+    const write = await Model.updateOne({_id:id,companyId,allocation:{$exists:false},sentViaSepidar:{$ne:true}},
+      {$set:{allocation}},{session,runValidators:true});
+    if (write.modifiedCount !== 1) throw new InputError('سند تغییر کرده است. دوباره باز کنید.');
+    return {allocation,reused:false};
+  },{readConcern:{level:'snapshot'},writeConcern:{w:'majority'},readPreference:'primary'});
+  res.json(result);
+});
+
 router.use((err, req, res, next) => {
+  if (err.code === 20 && /transaction/i.test(err.message))
+    return res.status(409).json({message:'ثبت قطعی شماره به MongoDB با Replica Set نیاز دارد. شمارنده تغییر نکرد.'});
   if (err instanceof RangeError) return res.status(400).json({ message: err.message });
   if (err.code === 11000) return res.status(409).json({ message: 'شمارنده قبلاً ثبت شده است. صفحه را تازه کنید.' });
   next(err);

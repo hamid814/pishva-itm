@@ -156,6 +156,7 @@ export function TaxSettings() {
       } else {
         if (version === 'v1') setLegacy(result);
         setMessage(result.verified ? 'اتصال موفق بود. حافظه فعال و متعلق به شرکت است.' :
+          result.code === '4011' && result.authenticated ? 'توکن دریافت شد. سامانه امضای درخواست استعلام حافظه را نپذیرفت.' :
           result.code === '4011' ? 'امضای درخواست پذیرفته نشد. شناسه حافظه و کلید عمومی ثبت‌شده برای آن را بررسی کنید.' :
           failures[result.reason] ?? 'اتصال تأیید نشد.');
       }

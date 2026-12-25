@@ -1,8 +1,9 @@
+import { legacyProbe } from './legacyConnection.js';
 import { createPrivateKey, createPublicKey, X509Certificate } from 'node:crypto';
 import { probeNetwork } from './reader.js';
 
-export async function preflight({ privateKey, publicKey, certificate, passphrase }, request) {
-  const report = { network:await probeNetwork(request), key:'missing', pair:'missing', certificate:'missing' };
+export async function preflight({ privateKey, publicKey, certificate, passphrase, version }, request) {
+  const report = { network:await (version === 'v1' ? legacyProbe : probeNetwork)(request), key:'missing', pair:'missing', certificate:'missing' };
   let key;
   if (privateKey) {
     try {

@@ -67,6 +67,19 @@ export default function TaxDocuments({ companyId, access, products = false, init
       onChange?.();
     });
   }
+  function deliver(action, taxid) {
+    run(async () => {
+      const endpoint = url + '/numbers/' + draft.allocation.memory + '/delivery/' + draft._id;
+      try {
+        const result = await api(endpoint, {method:'POST', body:{action, taxid, confirm:action==='submit'}});
+        notify('نتیجه درخواست · ' + statuses[result.status]);
+        show({...shown,history:[{...result,_id:result.uid,updatedAt:Date.now()}]});
+      } finally {
+        onChange?.();
+        show(await api(url + '/drafts/' + encodeURIComponent(draft.number),{cache:'no-store'}));
+      }
+    });
+  }
   function openBill(value) {
     run(async () => {
       show(null);
@@ -142,6 +155,29 @@ export default function TaxDocuments({ companyId, access, products = false, init
           <pre dir="ltr" className="max-h-96 overflow-auto text-left text-xs">{JSON.stringify(draft.allocation.invoice,null,2)}</pre>
         </details>
       </section>}
+      {access.admin && access.batch && draft.allocation && !draft.sentViaSepidar &&
+        <section key={draft._id} className="space-y-2 rounded-lg border p-3">
+          {!shown.history?.length && !shown.cancelled && !shown.head &&
+            <form className="space-y-3" onSubmit={e=>{
+              e.preventDefault();
+              const typed = new FormData(e.currentTarget).get('taxid').trim();
+              if (typed!==draft.allocation.taxid) return notify('شماره مالیاتی واردشده با شماره قطعی یکسان نیست.');
+              deliver('submit',typed);
+            }}>
+              <p className="font-bold text-destructive">ارسال واقعی به سامانه مؤدیان · اقدام مالیاتی</p>
+              <p>{draft.buyer} · {money(draft.total)} ریال · {draft.allocation.invoice.header.setm===2?'نسیه':draft.allocation.invoice.header.setm===1?'نقدی':'ترکیبی'}</p>
+              {draft.number.startsWith('TEST-') && <p role="alert">این قبض با سیدر آزمایشی ساخته شده است. برای تست نرم‌افزار ارسال نکنید.</p>}
+              <label className="block">شماره مالیاتی قطعی را برای تأیید وارد کنید
+                <Input dir="ltr" name="taxid" autoComplete="off" required maxLength={22} />
+              </label>
+              <label className="block"><input type="checkbox" required /> معامله واقعی است، قبلاً ارسال نشده و ارسال آن به سازمان را تأیید می‌کنم.</label>
+              <Button variant="destructive" type="submit">ارسال واقعی صورتحساب</Button>
+            </form>}
+          {['pending','unknown'].includes(shown.history?.[0]?.status) && <>
+            <p>تا مشخص شدن نتیجه، ارسال مجدد مسدود است.</p>
+            <Button type="button" onClick={()=>deliver('inquire')}>استعلام نتیجه از سازمان</Button>
+          </>}
+        </section>}
       {access.batch && !draft.allocation && draft._id && !shown.history?.length && !draft.sentViaSepidar && !shown.cancelled &&
         <NumberPreview allocated={allocation=>{show({...shown,draft:{...draft,allocation}}); onChange?.();}} draft={draft} manual={manual} admin={access.admin} key={draft._id} url={url} id={draft._id} />}
       {shown.history && <p>سوابق ارسال از نیما · {shown.history.length ? shown.history.length : 'ارسالی ثبت نشده است'}</p>}

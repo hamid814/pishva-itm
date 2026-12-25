@@ -1,5 +1,5 @@
 import { normalizeDigits } from '../../utils/normalize.js';
-const states = ['draft','sepidar','accepted','pending','unknown','rejected','cancelled'];
+const states = ['draft','numbered','sepidar','accepted','pending','unknown','rejected','cancelled'];
 export function listOptions(query) {
   const { page='1', q='', from='', to='', status='', history='0' } = query;
   if (![page,q,from,to,status,history].every(v => typeof v === 'string') ||
@@ -20,7 +20,7 @@ export function listPipeline(companyId, opts, bills, submissions, manual) {
   const filter = {};
   if (q) {
     const literal = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    filter.$or = ['number','buyer','buyerId','attempt.reference','attempt.uid','attempt.errorCode']
+    filter.$or = ['number','buyer','buyerId','allocation.taxid','attempt.reference','attempt.uid','attempt.errorCode']
       .map(k => ({ [k]:{ $regex:literal, $options:'i' } }));
   }
   if (history) filter['attempt._id'] = { $exists:true };
@@ -28,7 +28,7 @@ export function listPipeline(companyId, opts, bills, submissions, manual) {
   return [
     { $match:match },
     ...(manual ? [{ $unionWith:{ coll:manual, pipeline:[{ $match:match }] } }] : []),
-    { $project:{ source:1, buyer:1, buyerId:1, number:1, issuedOn:1, total:1, tax:1, createdAt:1, bill:1, sentViaSepidar:1 } },
+    { $project:{ source:1, 'allocation.taxid':1, buyer:1, buyerId:1, number:1, issuedOn:1, total:1, tax:1, createdAt:1, bill:1, sentViaSepidar:1 } },
     { $lookup:{ from:submissions, let:{ doc:'$_id' }, pipeline:[
       { $match:{ companyId, $expr:{ $eq:['$invoice','$$doc'] } } },
       { $sort:{ createdAt:-1, _id:-1 } }, { $limit:1 },
@@ -43,6 +43,7 @@ export function listPipeline(companyId, opts, bills, submissions, manual) {
       { case:{ $gt:[{ $size:'$attempts' },0] }, then:{ $ifNull:['$attempt.status','unknown'] } },
       { case:'$sentViaSepidar', then:'sepidar' },
       { case:{ $and:[{ $ne:[{ $ifNull:['$source','bill'] },'manual'] }, { $eq:[{ $size:'$validBills' },0] }] }, then:'cancelled' },
+      { case:{$ne:[{$ifNull:['$allocation.taxid',null]},null]}, then:'numbered' },
     ], default:'draft' } } } },
     { $match:filter },
     { $facet:{

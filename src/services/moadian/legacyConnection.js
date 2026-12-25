@@ -55,7 +55,19 @@ export async function legacyProbe(request = fetch) {
   }
 }
 
-export async function checkLegacyConnection(config, request = fetch) {
+export function checkLegacyConnection(config, request = fetch) {
+  return authenticate(config,request);
+}
+
+// Keep bearer credentials out of the public connection report.
+export async function verifiedLegacyToken(config, request = fetch) {
+  let token;
+  const report = await authenticate(config,request,value=>{ token=value; });
+  if (!report.verified || !token) throw Error('Memory verification failed');
+  return token;
+}
+
+async function authenticate(config, request, onVerified) {
   const {clientId, companyNationalId, economicCode, privateKey, passphrase} = config;
   const report = {verified:false, server:false, authenticated:false, memory:false};
   const fail = reason => ({...report, reason});
@@ -83,6 +95,7 @@ export async function checkLegacyConnection(config, request = fetch) {
     report.owner = !checks.length ? 'unknown' : checks.every(Boolean) ? 'match' : 'mismatch';
     if (!report.active) return fail('MEMORY_NOT_ACTIVE');
     if (report.owner !== 'match') return fail(checks.length ? 'V1_OWNER' : 'V1_NO_OWNER');
+    onVerified?.(auth.token);
     return {...report, verified:true};
   } catch (e) {
     if (e.remoteCode) report.code = e.remoteCode;

@@ -178,7 +178,7 @@ export function TaxSettings() {
   }
   return <section className="space-y-3 rounded-xl border bg-card p-4 leading-7">
     <h2 className="font-bold">سامانه مؤدیان · آزمون اتصال مستقیم</h2>
-    <p className="text-muted-foreground">آزمون فقط اطلاعات سرور و حافظه را می‌خواند. ارسال صورتحساب غیرفعال است.</p>
+    <p className="text-muted-foreground">آزمون فقط اطلاعات سرور و حافظه را می‌خواند. این آزمون صورتحسابی ارسال نمی‌کند.</p>
     {error ? <p role="alert">{error} <Button onClick={reload}>تلاش مجدد</Button></p> : !profile ?
       <p>در حال دریافت اطلاعات…</p> :
       <fieldset disabled={!!busy} className="space-y-3">

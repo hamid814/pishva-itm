@@ -1,3 +1,4 @@
+import { activeCredentials } from '../services/moadian/credentialStore.js';
 import { checkLegacyConnection } from '../services/moadian/legacyConnection.js';
 import { preflight } from '../services/moadian/preflight.js';
 import { X509Certificate } from 'node:crypto';
@@ -6,35 +7,23 @@ import SystemSettings from '../models/SystemSettings.js';
 import { normalizeDigits } from '../utils/normalize.js';
 import { checkMoadianConnection } from '../services/moadian/checkConnection.js';
 
-const pem = value => value?.replace(/\\n/g, '\n').trim();
 
 export async function taxProfile(req, res) {
   res.set('Cache-Control', 'no-store');
   const settings = await SystemSettings.findById('system').lean();
   const id = normalizeDigits(settings?.company?.nationalId).trim();
   if (!/^\d{11}$/.test(id)) return res.status(400).json({ message: 'ابتدا شناسه ملی ۱۱ رقمی شرکت را ذخیره کنید.' });
-  const certificate = pem(process.env.MOADIAN_CERT_PEM);
-  const privateKey = pem(process.env.MOADIAN_KEY_PEM);
-  let expiry = null;
-  let certStatus = 'ثبت نشده';
-  if (certificate) {
-    try {
-      const cert = new X509Certificate(certificate);
-      expiry = new Date(cert.validTo).toISOString();
-      certStatus = Date.now() < Date.parse(cert.validFrom) ? 'هنوز معتبر نیست' :
-        Date.now() >= Date.parse(expiry) ? 'منقضی شده' : 'در بازه اعتبار';
-    } catch { certStatus = 'قالب نامعتبر'; }
-  }
   let profile = await TaxProfile.findById(id).lean();
   if (req.method !== 'GET') {
     const body = req.body;
     const version = body?.version ?? 'v2';
     if (!['v1','v2'].includes(version)) return res.status(400).json({message:'نسخه اتصال معتبر نیست.'});
+    const active = req.method === 'POST' ? await activeCredentials(id,profile?.memoryId) : null;
+    if (active?.status.locked) return res.status(503).json({message:'کلید ذخیره‌شده باز نشد. رمز اصلی سرور را بررسی کنید.'});
     if (req.method === 'POST' && body?.mode === 'preflight' && body.companyId === id &&
         Object.keys(body).every(k=>['companyId','mode','version'].includes(k))) {
       return res.json(await preflight({
-        version, privateKey, certificate, publicKey:pem(process.env.MOADIAN_PUBLIC_KEY_PEM),
-        passphrase:process.env.MOADIAN_KEY_PASSPHRASE,
+        version, ...active.keys,
       }));
     }
     if (body?.companyId !== id || typeof body.memoryId !== 'string' ||
@@ -49,8 +38,7 @@ export async function taxProfile(req, res) {
       const check = version === 'v1' ? checkLegacyConnection : checkMoadianConnection;
       const result = await check({
         economicCode: normalizeDigits(settings.company.economicCode).trim(),
-        clientId: memoryId, companyNationalId: id, certificate, privateKey,
-        passphrase: process.env.MOADIAN_KEY_PASSPHRASE,
+        clientId: memoryId, companyNationalId: id, ...active.keys,
       });
       return res.json(result);
     }
@@ -58,5 +46,17 @@ export async function taxProfile(req, res) {
       { $set: { memoryId, updatedBy: req.user._id } },
       { upsert: true, new: true, runValidators: true }).lean();
   }
-  res.json({ companyId: id, memoryId: profile?.memoryId ?? '', expiry, certStatus, hasKey: !!privateKey });
+  const active = await activeCredentials(id,profile?.memoryId);
+  const {certificate, privateKey} = active.keys;
+  let expiry = null;
+  let certStatus = 'ثبت نشده';
+  if (certificate) {
+    try {
+      const cert = new X509Certificate(certificate);
+      expiry = new Date(cert.validTo).toISOString();
+      certStatus = Date.now() < Date.parse(cert.validFrom) ? 'هنوز معتبر نیست' :
+        Date.now() >= Date.parse(expiry) ? 'منقضی شده' : 'در بازه اعتبار';
+    } catch { certStatus = 'قالب نامعتبر'; }
+  }
+  res.json({ vault:active.status, companyId: id, memoryId: profile?.memoryId ?? '', expiry, certStatus, hasKey: !!privateKey });
 }

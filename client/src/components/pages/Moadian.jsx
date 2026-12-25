@@ -14,9 +14,9 @@ import TaxBatch from './TaxBatch';
 
 const load = (url, signal) => api(url, { signal, cache:'no-store' });
 const fmt = value => value.toLocaleString('fa-IR');
-const labels = { draft:'پیش‌نویس', pending:'در انتظار', accepted:'پذیرفته‌شده', rejected:'رد شده',
+const labels = { draft:'پیش‌نویس', numbered:'شماره‌گذاری شده', pending:'در انتظار', accepted:'پذیرفته‌شده', rejected:'رد شده',
   unknown:'نامشخص', sepidar:'ارسال از سپیدار', cancelled:'قبض نامعتبر' };
-const colors = { draft:'bg-sky-500', pending:'bg-amber-500', accepted:'bg-emerald-500',
+const colors = { draft:'bg-sky-500', numbered:'bg-indigo-500', pending:'bg-amber-500', accepted:'bg-emerald-500',
   rejected:'bg-rose-500', unknown:'bg-orange-500', sepidar:'bg-violet-500', cancelled:'bg-slate-400' };
 const empty = { q:'', from:'', to:'', status:'' };
 
@@ -147,7 +147,7 @@ function Documents({ section, company, access }) {
           <tbody>{rows.map(row=><tr key={row._id} className="border-t hover:bg-muted/40">
             {queue && <td><input aria-label={'انتخاب ' + row.number} type="checkbox" disabled={running}
               checked={selection.some(x=>x._id===row._id)} onChange={e=>select(e.target.checked?[...selection,row]:selection.filter(x=>x._id!==row._id))}/></td>}
-            <td><bdi>{row.number}</bdi>{row.source==='manual' && <span className="mr-2 text-xs text-teal-700 dark:text-teal-300">مستقل</span>}</td><td>{row.buyer}</td><td><bdi>{row.issuedOn}</bdi></td><td>{fmt(row.total)}</td>
+            <td><bdi>{row.number}</bdi>{row.allocation?.taxid && <code dir="ltr" className="block text-xs">{row.allocation.taxid}</code>}{row.source==='manual' && <span className="mr-2 text-xs text-teal-700 dark:text-teal-300">مستقل</span>}</td><td>{row.buyer}</td><td><bdi>{row.issuedOn}</bdi></td><td>{fmt(row.total)}</td>
             <td><span className={'ml-2 inline-block size-2 rounded-full '+colors[row.state]} />{labels[row.state]}
               {row.attempt?.errorCode && <p className="max-w-60 whitespace-normal text-xs leading-5 text-destructive">{row.attempt.errorCode} · {taxError(row.attempt.errorCode)}</p>}</td>
             {history && <><td>{new Date(row.attempt.updatedAt).toLocaleString('fa-IR',{timeZone:'Asia/Tehran'})}</td><td><bdi>{row.attempt.reference || '—'}</bdi></td></>}

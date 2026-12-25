@@ -1,3 +1,4 @@
+import TaxActivation from './TaxActivation';
 import TaxKeys from './TaxKeys';
 import { useState } from 'react';
 import { Link } from 'wouter';
@@ -133,10 +134,22 @@ export function TaxSettings() {
   const [draft, setDraft] = useState(null);
   const [busy, setBusy] = useState('');
   const [message, setMessage] = useState('');
-  const [version, setVersion] = useState('v2');
+  const [selectedVersion, setVersion] = useState(null);
   const [legacy, setLegacy] = useState(null);
   const [report, setReport] = useState(null);
   const profile = saved ?? data;
+  const version = selectedVersion ?? profile?.vault?.version ?? 'v2';
+  async function refreshKeys() {
+    setReport(null);
+    setLegacy(null);
+    setMessage('کلید فعال شد. در حال به‌روزرسانی وضعیت…');
+    try {
+      setSaved(await api(taxUrl,{cache:'no-store'}));
+      setMessage('کلید با موفقیت روی سرور فعال شد.');
+    } catch {
+      setMessage('کلید فعال شد. برای مشاهده وضعیت جدید صفحه را تازه کنید.');
+    }
+  }
   const memoryId = draft ?? profile?.memoryId ?? '';
   async function run(method) {
     setReport(null);
@@ -169,7 +182,7 @@ export function TaxSettings() {
     {error ? <p role="alert">{error} <Button onClick={reload}>تلاش مجدد</Button></p> : !profile ?
       <p>در حال دریافت اطلاعات…</p> :
       <fieldset disabled={!!busy} className="space-y-3">
-        <p>شناسه ملی شرکت <bdi>{profile.companyId}</bdi> · کلید خصوصی {profile.hasKey ? 'ثبت شده' : 'ثبت نشده'}</p>
+        <p>شناسه ملی شرکت <bdi>{profile.companyId}</bdi> · کلید خصوصی {profile.vault?.locked ? 'قفل شده' : profile.vault?.revision ? 'فعال از مخزن رمزگذاری‌شده' : profile.hasKey ? 'از تنظیمات محیطی' : 'ثبت نشده'}</p>
         <label className="block">روش آزمون
           <select className="mx-2 rounded-md border bg-background p-2" value={version}
             onChange={e=>{setVersion(e.target.value); setLegacy(null); setReport(null); setMessage('');}}>
@@ -210,6 +223,9 @@ export function TaxSettings() {
       {legacy.code && <p>کد خطای سامانه · {legacy.code}</p>}
     </section>}
     <p role="status">{message}</p>
-    {profile && <TaxKeys companyId={profile.companyId} />}
+    {profile?.memoryId && memoryId===profile.memoryId && <TaxActivation
+      key={[profile.companyId,memoryId,version,profile.vault?.revision].join(':')}
+      profile={profile} version={version} busy={busy} setBusy={setBusy} refresh={refreshKeys} />}
+    {profile && <TaxKeys key={[profile.companyId,profile.memoryId,profile.vault?.revision].join(':')} companyId={profile.companyId} />}
   </section>;
 }

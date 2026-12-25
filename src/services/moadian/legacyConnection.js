@@ -90,3 +90,10 @@ export async function checkLegacyConnection(config, request = fetch) {
     return fail(e.name === 'TimeoutError' ? 'V1_TIMEOUT' : report.authenticated ? 'V1_MEMORY' : 'V1_TOKEN');
   }
 }
+
+export async function legacyServerInfo(request = fetch) {
+  const info = await query(request, 'GET_SERVER_INFORMATION');
+  if (!Number.isSafeInteger(info?.serverTime) || !Array.isArray(info.publicKeys))
+    throw Error('Invalid server information');
+  return info;
+}

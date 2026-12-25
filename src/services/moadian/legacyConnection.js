@@ -19,10 +19,10 @@ async function query(request, packetType, id, key, token) {
   };
   const body = { time:1, packet };
   if (key) {
-    // Sorted flattened fields for these two fixed packet shapes. Only alphanumeric IDs.
+    // v1 sync: sort packet fields and trace headers together. Envelope time is not signed.
     const values = [packet.data?.username, packet.dataSignature, packet.encryptionKeyId,
-      packet.fiscalId, packet.iv, packetType, packet.retry, packet.symmetricKey, packet.uid,
-      requestTraceId, body.time, timestamp];
+      packet.fiscalId, packet.iv, packetType, requestTraceId, packet.retry,
+      packet.symmetricKey, timestamp, packet.uid];
     const message = values.map(v => v == null || v === '' ? '#' : String(v)).join('#');
     body.signature = sign('RSA-SHA256', Buffer.from(message), key).toString('base64');
   }
@@ -33,7 +33,8 @@ async function query(request, packetType, id, key, token) {
   });
   const reply = await response.json().catch(()=>null);
   if (!response.ok || reply?.errors?.length || reply?.result?.packetType !== responses[packetType]) {
-    const code = reply?.errors?.[0]?.code ?? reply?.result?.data?.[0]?.code;
+    const issue = reply?.errors?.[0] ?? reply?.result?.data?.[0];
+    const code = issue?.code ?? issue?.errorCode;
     const err = new Error('Legacy request failed');
     if (/^\d{3,6}$/.test(String(code))) err.remoteCode = String(code);
     if (!response.ok) err.http = response.status;

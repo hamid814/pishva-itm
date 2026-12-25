@@ -23,7 +23,9 @@ async function query(request, packetType, id, key, token) {
     const values = [packet.data?.username, packet.dataSignature, packet.encryptionKeyId,
       packet.fiscalId, packet.iv, packetType, requestTraceId, packet.retry,
       packet.symmetricKey, timestamp, packet.uid];
-    const message = values.map(v => v == null || v === '' ? '#' : String(v)).join('#');
+    // Authorization sorts before data. Sign the raw token, not the HTTP Bearer prefix.
+    if (token) values.unshift(token);
+    const message = values.map(v => v == null || v === '' ? '#' : String(v).replaceAll('#', '##')).join('#');
     body.signature = sign('RSA-SHA256', Buffer.from(message), key).toString('base64');
   }
   if (token) headers.Authorization = 'Bearer ' + token;

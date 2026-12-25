@@ -74,3 +74,16 @@ test('refuse foreign or conflicting results and retain rejection codes',()=>{
   for(const change of [{referenceNumber:randomUUID()},{fiscalId:'BAD'},{uid:randomUUID()},{status:'SUCCESS'}])
     assert.equal(patch(change).status,'unknown');
 });
+
+test('recover a missing receipt by UID, including compact uppercase UUID and opaque reference',()=>{
+  const row={uid:randomUUID(),memory:'A11216'};
+  const item={uid:row.uid.replaceAll('-','').toUpperCase(),fiscalId:row.memory,
+    referenceNumber:'00012345678901234567',status:'SUCCESS',data:{success:true}};
+  const patch=change=>inquiryPatch(row,{packetType:'INQUIRY_RESULT',data:[{...item,...change}]});
+  assert.deepEqual(patch({}),{status:'accepted',reference:item.referenceNumber,errorCode:null});
+  assert.equal(patch({uid:randomUUID()}).errorCode,'INQUIRY_UID_MISMATCH');
+  assert.equal(patch({fiscalId:null}).errorCode,'INQUIRY_MEMORY_MISMATCH');
+  for(const referenceNumber of [null,undefined,'',{},9007199254740992,'not a reference'])
+    assert.equal(patch({referenceNumber}).errorCode,'INQUIRY_REFERENCE_INVALID');
+  assert.equal(patch({status:'IN_PROGRESS'}).status,'pending');
+});

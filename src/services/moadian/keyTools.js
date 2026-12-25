@@ -1,3 +1,4 @@
+import { activateCredential } from './credentialStore.js';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -82,6 +83,7 @@ export async function keyTools(req, res) {
   if (busy) return res.sendStatus(429);
   busy = true;
   try {
+    if (req.body.mode === 'activate') return await activateCredential(req,res,id,settings.company);
     res.json(await prepare(req.body, id));
   } catch (e) {
     if (e.code === 'ENOENT') return res.status(503).json({ message: 'OpenSSL روی سرور در دسترس نیست.' });

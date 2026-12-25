@@ -28,9 +28,12 @@ function mock(data=info) {
       return server();
     }
     const login = packet.packetType==='GET_TOKEN';
-    const prefix = login ? 'A11216#########GET_TOKEN#false#####' :
-      '######A11216###GET_FISCAL_INFORMATION#false#####';
-    assert(verify('RSA-SHA256',Buffer.from(prefix+requestTraceId+'#1#'+timestamp),publicKey,Buffer.from(signature,'base64')));
+    // Independent v1 GET_TOKEN example (B4X thread 160190, post 17).
+    const example = 'A2HGE9#########GET_TOKEN#1711940931865#false###1711940931865##';
+    const expected = login ? example.replace('A2HGE9',config.clientId)
+      .replace('1711940931865',requestTraceId).replace('1711940931865',timestamp)
+      : '######A11216###GET_FISCAL_INFORMATION#'+requestTraceId+'#false###'+timestamp+'##';
+    assert(verify('RSA-SHA256',Buffer.from(expected),publicKey,Buffer.from(signature,'base64')));
     if (login) {
       assert.equal(packet.data.username,'A11216');
       assert(!Authorization);
@@ -73,4 +76,14 @@ test('version one preflight never requests a token',async()=>{
   const {request,calls}=mock();
   assert.equal((await preflight({...config,version:'v1'},request)).network,'ok');
   assert.deepEqual(calls,['GET_SERVER_INFORMATION']);
+});
+
+test('4011 is reported without exposing response details or retrying',async()=>{
+  let count=0;
+  const report=await checkLegacyConnection(config,async()=>++count===1?server():
+    Response.json({errors:[{errorCode:'4011',detail:token}]},{status:401}));
+  assert.equal(count,2);
+  assert.equal(report.code,'4011');
+  assert.equal(report.authenticated,false);
+  assert(!JSON.stringify(report).includes(token));
 });

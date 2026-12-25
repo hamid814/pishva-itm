@@ -21,9 +21,10 @@ test('reject invalid paging, untrusted filters and reversed dates', () => {
 });
 test('queue excludes external and invalid bills, history requires recorded attempts', () => {
   const build = params => listPipeline('1',listOptions(params),'bills','submissions');
+  assert.equal(build({status:'numbered'}).at(-2).$match.state,'numbered');
   const queue = build({status:'draft'});
   assert.equal(queue.at(-2).$match.state,'draft');
-  assert.deepEqual(queue.at(-3).$set.state.$switch.branches.map(b=>b.then).slice(1),['sepidar','cancelled']);
+  assert.deepEqual(queue.at(-3).$set.state.$switch.branches.map(b=>b.then).slice(1),['sepidar','cancelled','numbered']);
   assert.deepEqual(build({history:'1'}).at(-2).$match['attempt._id'],{$exists:true});
 });
 test('only explicit grants on an active role enable tax operations', () => {

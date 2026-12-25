@@ -1,3 +1,6 @@
+import { eligible, submitLegacy, inquireLegacy } from '../services/moadian/legacyDelivery.js';
+import { submissionLedger } from '../services/moadian/delivery.js';
+import { activeCredentials } from '../services/moadian/credentialStore.js';
 import { superuserOnly } from '../controllers/systemSettingsController.js';
 import { reviewId, requireApproval } from '../services/moadian/allocation.js';
 import { InputError } from '../services/moadian/drafts.js';
@@ -121,7 +124,8 @@ async function buildSale(draft,memory,input,session=null) {
   const records = manual ? [] : await Payment.find({ contractor:draft.contractor, status:'approved', 'allocations.bill':draft.bill })
     .select('contractor allocations status method amount tracking cheques.status operation._id')
     .sort({_id:1}).session(session).lean();
-  return previewSale({draft,seller:settings?.company,bill,buyer,records,input,memory,serial:row.last+1,now:Date.now()});
+  return previewSale({draft,seller:settings?.company,bill,buyer,records,input,memory,serial:draft.allocation?.serial ?? row.last+1,
+    now:draft.allocation?.invoice?.header?.indatim ?? Date.now()});
 }
 
 router.post('/allocate/:id', superuserOnly, async (req,res) => {
@@ -155,6 +159,45 @@ router.post('/allocate/:id', superuserOnly, async (req,res) => {
     return {allocation,reused:false};
   },{readConcern:{level:'snapshot'},writeConcern:{w:'majority'},readPreference:'primary'});
   res.json(result);
+});
+
+router.post('/delivery/:id',superuserOnly,async (req,res)=>{
+  const {taxCompany:companyId,memory} = res.locals;
+  const id = req.params.id;
+  const action = req.body?.action;
+  if (!req.is('application/json') || !/^[a-f0-9]{24}$/i.test(id) || !['submit','inquire'].includes(action))
+    return res.sendStatus(400);
+  const draft = await findDraft({_id:id,companyId});
+  if (!draft?.allocation || draft.allocation.memory!==memory || draft.sentViaSepidar)
+    throw new InputError('شماره قطعی، حافظه یا وضعیت سپیدار را بررسی کنید.');
+  const existing = await TaxSubmission.findOne({companyId,invoice:id}).sort({createdAt:-1}).lean();
+  if (action==='submit' && existing)
+    return res.status(409).json({message:'قبلاً برای این سند اقدام شده است. فقط استعلام بگیرید.'});
+  if (action==='inquire' && (!existing || String(existing._id)!==id || existing.memory!==memory))
+    throw new InputError('درخواست متناظر پیدا نشد.');
+  const settings = await SystemSettings.findById('system').select('company').lean();
+  const {status,keys} = await activeCredentials(companyId,memory);
+  if (status.locked || status.version!=='v1' || !keys.privateKey)
+    throw new InputError('کلید فعال نسخه ۱ در دسترس نیست.');
+  const config = {...keys,clientId:memory,companyNationalId:companyId,
+    economicCode:normalizeDigits(settings?.company?.economicCode).trim()};
+  if (action==='submit') {
+    if (!eligible(draft,config,req.body) || await TaxAdjustment.exists({companyId,invoice:id,taxid:{$type:'string'}}))
+      throw new InputError('تأیید ارسال یا شماره مالیاتی سند معتبر نیست.');
+    const {invoice} = draft.allocation;
+    const {tinb,bpc,setm} = invoice.header;
+    const current = await buildSale(draft,memory,{tinb,bpc,setm});
+    if (current.warnings.length || reviewId(id,current)!==reviewId(id,{invoice}))
+      throw new InputError('اطلاعات فعلی با نسخه قطعی یکسان نیست. ارسال متوقف شد.');
+  }
+  const ledger = submissionLedger(TaxSubmission,req.user._id);
+  try {
+    const row = action==='submit' ? await submitLegacy(draft,config,req.body,ledger)
+      : await inquireLegacy(existing,config,ledger);
+    res.json({uid:row.uid,status:row.status,reference:row.reference,errorCode:row.errorCode});
+  } catch {
+    res.status(502).json({message:'نتیجه قطعی در دسترس نیست. سوابق را باز کنید. اگر شناسه درخواست دارید فقط استعلام بگیرید. اتصال و مالکیت حافظه را هم بررسی کنید.'});
+  }
 });
 
 router.use((err, req, res, next) => {

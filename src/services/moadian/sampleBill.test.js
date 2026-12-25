@@ -35,8 +35,17 @@ test('manual contract water bill reaches credit sale preview with separate tax',
     lines:[{...line,service:'s',serviceTitle:'آب‌بها',unit:'مترمکعب',total}]};
   const draft={...draftFromBill(bill,[{...product,service:'s'}]),companyId,status:'draft',
     contractor:'u',buyerId:user.nationalId,naturalOrLegal:'legal',tinb:user.economicCode};
-  const {invoice} = previewSale({draft,bill,buyer:{...user,_id:'u'},records:[],input:{setm:2},
+  const preview = () => previewSale({draft,bill,buyer:{...user,_id:'u'},records:[],input:{setm:2},
     memory:'A11216',serial:1,now:1683997837988,seller:{nationalId:companyId,economicCode:companyId}});
+  const {invoice} = preview();
+  assert.equal(invoice.body[0].mu,'1647');
+  draft.lines[0].unit = 'متر مکعب';
+  assert.equal(preview().invoice.body[0].mu,'1647');
+  draft.lines[0].mu = '1234';
+  assert.equal(preview().invoice.body[0].mu,'1234');
+  draft.lines[0].unit = 'لیتر';
+  draft.lines[0].mu = '';
+  assert.ok(!('mu' in preview().invoice.body[0]));
   assert.equal(invoice.header.tbill,313500);
   assert.equal(invoice.header.tvam,28500);
   assert.equal(invoice.body[0].sstid,tariff.sstid);

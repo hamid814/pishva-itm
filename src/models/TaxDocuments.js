@@ -14,7 +14,15 @@ product.index({ companyId: 1, service: 1 }, { unique: true });
 
 const line = new mongoose.Schema({ ...fields, title: String, unit: String, quantity: Number,
   rate: Number, amount: Number, tax: Number, total: Number, rounding: Boolean }, { _id: false });
+const allocation = new mongoose.Schema({
+  memory: { type:String, required:true },
+  serial: { type:Number, required:true, min:1 },
+  taxid: { type:String, required:true },
+  actor: ref('User'), issuedAt: {type:Date, required:true},
+  invoice: {type:mongoose.Schema.Types.Mixed, required:true},
+}, {_id:false});
 const common = {
+  allocation: {type:allocation, default:undefined},
   companyId, number: { type:String, required:true }, issuedOn: String,
   buyer: String, buyerId: String,
   subtotal: Number, tax: Number, total: Number, createdBy: ref('User'),
@@ -57,8 +65,8 @@ const submission = new mongoose.Schema({
 submission.index({ companyId: 1, invoice: 1, createdAt: -1 });
 
 export const ManualInvoice = mongoose.model('ManualInvoice', manual);
-export async function findDraft(filter) {
-  return await TaxInvoice.findOne(filter).lean() ?? ManualInvoice.findOne(filter).lean();
+export async function findDraft(filter, session = null) {
+  return await TaxInvoice.findOne(filter).session(session).lean() ?? ManualInvoice.findOne(filter).session(session).lean();
 }
 export const TaxProduct = mongoose.model('TaxProduct', product);
 export const TaxInvoice = mongoose.model('TaxInvoice', invoice);

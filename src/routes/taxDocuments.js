@@ -159,7 +159,7 @@ router.patch('/drafts/:id/sepidar', authorize(p.taxUpdate), async (req, res) => 
     throw new InputError('برای این سند شماره مالیاتی ثبت شده است.');
   const Model = await ManualInvoice.exists({companyId,_id:req.params.id}) ? ManualInvoice : TaxInvoice;
   const updated = await Model.findOneAndUpdate({
-    _id: req.params.id, companyId, status: 'draft',
+    _id: req.params.id, companyId, status: 'draft', allocation: { $exists:false },
     sentViaSepidar: marked ? { $ne: true } : true,
   }, {
     $set: { sentViaSepidar: marked },

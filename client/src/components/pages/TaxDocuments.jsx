@@ -6,6 +6,13 @@ import api from '@/lib/api';
 import { useRequest } from './water/water';
 
 const money = v => v.toLocaleString('fa-IR');
+function InvoiceTime({ ms }) {
+  if (!Number.isFinite(ms)) return null;
+  const time = new Date(ms);
+  const local = time.toLocaleString('fa-IR', { timeZone: 'Asia/Tehran', dateStyle: 'medium', timeStyle: 'medium' });
+  return <p>زمان پیش‌نمایش به وقت تهران {local} · <bdi dir="ltr">{time.toISOString().slice(0, 19).replace('T', ' ')} UTC</bdi></p>;
+}
+
 const statuses = { pending: 'در انتظار', accepted: 'پذیرفته شده', rejected: 'رد شده', unknown: 'نامشخص' };
 const load = (url, signal) => api(url, { signal, cache: 'no-store' });
 
@@ -211,6 +218,7 @@ function NumberPreview({ allocated, draft, url, id, admin, manual }) {
     {example && <div className="rounded-md bg-muted p-3">
       <p>نمونه بر اساس زمان فعلی · شماره رزرو نشده است</p>
       <code className="block break-all" dir="ltr">{example.taxid}</code>
+      <InvoiceTime ms={example.indatim} />
       <p>سریال {money(example.serial)} · هگزادسیمال <bdi>{example.inno}</bdi></p>
     </div>}
     <p role="status">{busy ? 'در حال بررسی…' : message}</p>
@@ -280,6 +288,7 @@ function SalePreview({ allocated, admin, draft, path, id, manual }) {
     </form>
     {error && <p role="alert" className="text-destructive">{error}</p>}
     {result && <div className="space-y-2">
+      <InvoiceTime ms={result.invoice.header.indatim} />
       <p>جمع {money(result.invoice.header.tbill)} ریال · {result.invoice.body.length} ردیف · {result.invoice.payments.length} پرداخت</p>
       {result.envelopeCheck && <p role="status" className="rounded-md border p-3">
         {result.envelopeCheck.verified

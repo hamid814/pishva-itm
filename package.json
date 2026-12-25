@@ -6,6 +6,7 @@
     "start": "node server.js",
     "dev": "nodemon server.js",
     "build": "npm ci --prefix client && npm run build --prefix client",
+    "seed:superuser": "node src/seedSuperuser.js",
     "seed:admin": "node src/seedAdmin.js",
     "seed:roles": "node src/seedRoles.js",
     "seed:roles:water": "node src/seedRoles.js --water",

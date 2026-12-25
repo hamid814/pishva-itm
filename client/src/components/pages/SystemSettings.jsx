@@ -103,6 +103,14 @@ function Editor() {
 const taxUrl = '/system-settings/tax';
 const loadTax = (_, signal) => api(taxUrl, { signal, cache: 'no-store' });
 const failures = {
+  V1_SERVER:'اطلاعات سرور نسخه ۱ دریافت نشد.',
+  BAD_CONFIG:'شناسه شرکت یا حافظه معتبر نیست.',
+  BAD_KEY:'کلید خصوصی RSA یا رمز آن را بررسی کنید.',
+  V1_TOKEN:'دریافت توکن موفق نبود. تنظیم ساعت سرور، شناسه حافظه و کلید را بررسی کنید.',
+  V1_MEMORY:'توکن دریافت شد اما پاسخ استعلام حافظه قابل تأیید نبود.',
+  V1_TIMEOUT:'مهلت پاسخ سرور تمام شد.',
+  V1_OWNER:'اطلاعات مالک حافظه با شرکت تطابق ندارد.',
+  V1_NO_OWNER:'برای تطبیق مالک، شماره اقتصادی شرکت در تنظیمات و پاسخ سامانه را بررسی کنید.',
   CERTIFICATE_REQUIRED: 'گواهی X.509 روی سرور ثبت نشده است.',
   PRIVATE_KEY_REQUIRED: 'کلید خصوصی روی سرور ثبت نشده است.',
   INVALID_CREDENTIALS_OR_MEMORY_ID: 'کلید، گواهی یا شناسه حافظه را بررسی کنید.',
@@ -125,24 +133,28 @@ export function TaxSettings() {
   const [draft, setDraft] = useState(null);
   const [busy, setBusy] = useState('');
   const [message, setMessage] = useState('');
+  const [version, setVersion] = useState('v2');
+  const [legacy, setLegacy] = useState(null);
   const [report, setReport] = useState(null);
   const profile = saved ?? data;
   const memoryId = draft ?? profile?.memoryId ?? '';
   async function run(method) {
     setReport(null);
+    setLegacy(null);
     setBusy(method);
     setMessage('');
     try {
       if (method === 'preflight') {
-        setReport(await api(taxUrl, { method:'POST', body:{ companyId:profile.companyId, mode:'preflight' } }));
+        setReport(await api(taxUrl, { method:'POST', body:{ companyId:profile.companyId, mode:'preflight', version } }));
         return;
       }
-      const result = await api(taxUrl, { method, body: { memoryId, companyId: profile.companyId } });
+      const result = await api(taxUrl, { method, body: { memoryId, companyId: profile.companyId, ...(method === 'POST' && {version}) } });
       if (method === 'PUT') {
         setSaved(result);
         setDraft(null);
         setMessage('شناسه حافظه ذخیره شد. اتصال هنوز بررسی نشده است.');
       } else {
+        if (version === 'v1') setLegacy(result);
         setMessage(result.verified ? 'اتصال موفق بود. حافظه فعال و متعلق به شرکت است.' :
           failures[result.reason] ?? 'اتصال تأیید نشد.');
       }
@@ -150,17 +162,24 @@ export function TaxSettings() {
     finally { setBusy(''); }
   }
   return <section className="space-y-3 rounded-xl border bg-card p-4 leading-7">
-    <h2 className="font-bold">سامانه مؤدیان · اتصال مستقیم نسخه ۲</h2>
+    <h2 className="font-bold">سامانه مؤدیان · آزمون اتصال مستقیم</h2>
     <p className="text-muted-foreground">آزمون فقط اطلاعات سرور و حافظه را می‌خواند. ارسال صورتحساب غیرفعال است.</p>
     {error ? <p role="alert">{error} <Button onClick={reload}>تلاش مجدد</Button></p> : !profile ?
       <p>در حال دریافت اطلاعات…</p> :
       <fieldset disabled={!!busy} className="space-y-3">
         <p>شناسه ملی شرکت <bdi>{profile.companyId}</bdi> · کلید خصوصی {profile.hasKey ? 'ثبت شده' : 'ثبت نشده'}</p>
-        <p>گواهی X.509 · {profile.certStatus} {profile.expiry &&
-          ' · انقضا ' + new Date(profile.expiry).toLocaleString('fa-IR', { timeZone: 'Asia/Tehran' })}</p>
+        <label className="block">روش آزمون
+          <select className="mx-2 rounded-md border bg-background p-2" value={version}
+            onChange={e=>{setVersion(e.target.value); setLegacy(null); setReport(null); setMessage('');}}>
+            <option value="v2">نسخه ۲ · با گواهی</option>
+            <option value="v1">نسخه ۱ · با کلید خصوصی و بدون گواهی</option>
+          </select>
+        </label>
+        {version === 'v2' && <p>گواهی X.509 · {profile.certStatus} {profile.expiry &&
+          ' · انقضا ' + new Date(profile.expiry).toLocaleString('fa-IR', { timeZone: 'Asia/Tehran' })}</p>}
         <label className="block max-w-xs">شناسه یکتای حافظه مالیاتی
           <Input dir="ltr" maxLength={6} value={memoryId} autoComplete="off"
-            onChange={e => { setReport(null); setDraft(e.target.value.toUpperCase()); setMessage(''); }} />
+            onChange={e => { setLegacy(null); setReport(null); setDraft(e.target.value.toUpperCase()); setMessage(''); }} />
         </label>
         <div className="flex flex-wrap gap-2">
           <Button type="button" variant="outline" onClick={()=>run('preflight')}>
@@ -174,10 +193,19 @@ export function TaxSettings() {
       </fieldset>}
     {report && <section role="status" className="space-y-1 rounded-lg bg-muted p-3">
       <strong>بررسی اولیه · مالکیت و وضعیت حافظه هنوز بررسی نشده است</strong>
-      {[['network','دریافت چالش از سرور مؤدیان'],['key','خواندن کلید خصوصی RSA'],
-        ['pair','تطابق کلید عمومی و خصوصی'],['certificate','تطابق گواهی و بازه اعتبار']].map(([key,title])=>
+      {[['network',version==='v1'?'دریافت اطلاعات سرور نسخه ۱':'دریافت چالش از سرور مؤدیان'],['key','خواندن کلید خصوصی RSA'],
+        ['pair','تطابق کلید عمومی و خصوصی'],...(version==='v1'?[]:[['certificate','تطابق گواهی و بازه اعتبار']])].map(([key,title])=>
         <p key={key}>{title} · {diagnostics[report[key]] ?? 'نامشخص'}</p>)}
-      <p className="text-sm">کلید عمومی برای مقایسه اختیاری است. آزمون کامل به گواهی و شناسه ذخیره‌شده نیاز دارد.</p>
+      <p className="text-sm">کلید عمومی برای مقایسه اختیاری است. برای آزمون کامل، شناسه حافظه را ذخیره کنید. گواهی فقط برای نسخه ۲ لازم است.</p>
+    </section>}
+    {legacy && <section className="space-y-1 rounded-lg bg-muted p-3" role="status">
+      <strong>نتیجه آزمون نسخه ۱</strong>
+      <p>سرور · {legacy.server ? 'پاسخ معتبر' : 'تأیید نشد'}</p>
+      <p>دریافت توکن · {legacy.authenticated ? 'موفق' : legacy.server ? 'ناموفق' : 'بررسی نشد'}</p>
+      <p>حافظه · {legacy.memory ? legacy.active ? 'فعال' : 'غیرفعال' : 'تأیید نشد'}</p>
+      <p>تطابق مالک · {legacy.owner==='match' ? 'موفق' : legacy.owner==='mismatch' ? 'مغایرت' : 'نامشخص'}</p>
+      {legacy.http && <p>وضعیت HTTP · {legacy.http}</p>}
+      {legacy.code && <p>کد خطای سامانه · {legacy.code}</p>}
     </section>}
     <p role="status">{message}</p>
     {profile && <TaxKeys companyId={profile.companyId} />}

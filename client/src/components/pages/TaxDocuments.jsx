@@ -102,7 +102,7 @@ export default function TaxDocuments({ companyId, access, products = false, init
     </div>}
     <p role="status">{busy ? 'در حال بررسی…' : message}</p>
     {draft && <article className="space-y-2 rounded-lg border p-3">
-      <strong>{shown.version ? 'پیش‌نمایش' : 'پیش‌نویس ذخیره‌شده'} · {draft.buyer} · <bdi>{draft.number}</bdi> · <bdi>{draft.issuedOn}</bdi></strong>
+      <strong>{shown.version ? 'پیش‌نمایش' : draft.allocation ? 'شماره‌گذاری شده' : 'پیش‌نویس ذخیره‌شده'} · {draft.buyer} · <bdi>{draft.number}</bdi> · <bdi>{draft.issuedOn}</bdi></strong>
       {!manual && <p>شماره اقتصادی <bdi>{draft.tinb || '—'}</bdi> · کد پستی <bdi>{draft.bpc || '—'}</bdi></p>}
       {manual && <div className="rounded-lg bg-muted p-3">
         <p>صورتحساب مستقل · {draft.naturalOrLegal==='legal'?'حقوقی':'حقیقی'} · {draft.buyerId} · {draft.tinb || draft.bpc}</p>
@@ -120,14 +120,23 @@ export default function TaxDocuments({ companyId, access, products = false, init
       <p>پایه {money(draft.subtotal)} · مالیات {money(draft.tax)} · جمع {money(draft.total)} ریال</p>
       {draft.lines.some(l => l.rounding) && <p>اختلاف گرد کردن یک ریال در آبونمان طبق قبض حفظ شد.</p>}
       <label className="flex items-center gap-2 rounded-md border p-3">
-        <input type="checkbox" className="size-4" disabled={!!shown.head || !!shown.history?.length || (!shown.version && !access.update)} checked={!!draft.sentViaSepidar}
+        <input type="checkbox" className="size-4" disabled={!!draft.allocation || !!shown.head || !!shown.history?.length || (!shown.version && !access.update)} checked={!!draft.sentViaSepidar}
           onChange={e => changeSepidar(e.target.checked)} />
         این صورتحساب از سپیدار ارسال شده است
       </label>
       {draft.sentViaSepidar && <p>طبق اعلام کاربر، از ارسال مجدد در نیما کنار گذاشته می‌شود.</p>}
       {shown.version && <Button onClick={() => preview(shown.version)}>ذخیره پیش‌نویس بدون ارسال</Button>}
-      {access.batch && draft._id && !shown.history?.length && !draft.sentViaSepidar && !shown.cancelled &&
-        <NumberPreview draft={draft} manual={manual} admin={access.admin} key={draft._id} url={url} id={draft._id} />}
+      {draft.allocation && <section role="status" className="rounded-lg border bg-muted p-3">
+        <strong>شماره مالیاتی قطعی { !shown.history?.length && '· ارسال نشده' }</strong>
+        <code className="block break-all" dir="ltr">{draft.allocation.taxid}</code>
+        <p>حافظه <bdi>{draft.allocation.memory}</bdi> · سریال {money(draft.allocation.serial)} ·
+          {new Date(draft.allocation.issuedAt).toLocaleString('fa-IR',{timeZone:'Asia/Tehran'})}</p>
+        <details><summary>مشاهده نسخه ثبت‌شده</summary>
+          <pre dir="ltr" className="max-h-96 overflow-auto text-left text-xs">{JSON.stringify(draft.allocation.invoice,null,2)}</pre>
+        </details>
+      </section>}
+      {access.batch && !draft.allocation && draft._id && !shown.history?.length && !draft.sentViaSepidar && !shown.cancelled &&
+        <NumberPreview allocated={allocation=>{show({...shown,draft:{...draft,allocation}}); onChange?.();}} draft={draft} manual={manual} admin={access.admin} key={draft._id} url={url} id={draft._id} />}
       {shown.history && <p>سوابق ارسال از نیما · {shown.history.length ? shown.history.length : 'ارسالی ثبت نشده است'}</p>}
       {shown.history?.map(h => <section key={h._id} className="rounded-lg border p-3 break-words">
         <p>شناسه درخواست <bdi>{h.uid}</bdi> · شماره پیگیری <bdi>{h.reference || '—'}</bdi></p>
@@ -144,7 +153,7 @@ export default function TaxDocuments({ companyId, access, products = false, init
   </fieldset>;
 }
 
-function NumberPreview({ draft, url, id, admin, manual }) {
+function NumberPreview({ allocated, draft, url, id, admin, manual }) {
   const [series, setSeries] = useState(null);
   const [example, setExample] = useState(null);
   const [message, setMessage] = useState('');
@@ -163,8 +172,8 @@ function NumberPreview({ draft, url, id, admin, manual }) {
       const { memoryId } = await api('/tax-workspace', { cache: 'no-store' });
       if (!memoryId) throw Error('ابتدا شناسه حافظه مالیاتی را ذخیره کنید.');
       const path = url + '/numbers/' + memoryId;
-      const { last } = await api(path, { cache: 'no-store' });
-      setSeries({ path, memoryId, last });
+      const { last, transactions } = await api(path, { cache: 'no-store' });
+      setSeries({ path, memoryId, last, transactions });
     });
   }
   function save(e) {
@@ -180,6 +189,7 @@ function NumberPreview({ draft, url, id, admin, manual }) {
     <Button type="button" variant="outline" onClick={refresh}>{series ? 'تازه‌سازی شمارنده' : 'بررسی شماره مالیاتی'}</Button>
     {series && <>
       <p>حافظه <bdi>{series.memoryId}</bdi> · آخرین سریال {series.last === null ? 'تعیین نشده' : money(series.last)}</p>
+      {admin && !series.transactions && <p role="status">دیتابیس مستقل است. برای ثبت قطعی شماره، MongoDB را با Replica Set اجرا کنید. پیش‌نمایش همچنان در دسترس است.</p>}
       {admin && <details key={series.memoryId + ':' + series.last} open={series.last === null}>
         <summary className="cursor-pointer">ثبت یا افزایش آخرین سریال حافظه</summary>
         <form className="space-y-2" onSubmit={save}>
@@ -197,7 +207,7 @@ function NumberPreview({ draft, url, id, admin, manual }) {
         setExample(data);
       })}>پیش‌نمایش شماره بدون مصرف سریال</Button>}
     </>}
-    {series?.last != null && <SalePreview draft={draft} manual={manual} key={series.path + ':' + id + ':' + series.last} path={series.path} id={id} />}
+    {series?.last != null && <SalePreview allocated={allocated} admin={admin && series.transactions} draft={draft} manual={manual} key={series.path + ':' + id + ':' + series.last} path={series.path} id={id} />}
     {example && <div className="rounded-md bg-muted p-3">
       <p>نمونه بر اساس زمان فعلی · شماره رزرو نشده است</p>
       <code className="block break-all" dir="ltr">{example.taxid}</code>
@@ -207,7 +217,7 @@ function NumberPreview({ draft, url, id, admin, manual }) {
   </fieldset>;
 }
 
-function SalePreview({ draft, path, id, manual }) {
+function SalePreview({ allocated, admin, draft, path, id, manual }) {
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -220,13 +230,26 @@ function SalePreview({ draft, path, id, manual }) {
     setError('');
     setResult(null);
     try {
-      setResult(await api(path + '/sale-preview/' + id, { method: 'POST', body, cache: 'no-store' }));
+      const data = await api(path + '/sale-preview/' + id, { method:'POST', body, cache:'no-store' });
+      setResult({...data,input:body});
+    } catch (err) { setError(err.message); }
+    finally { setBusy(false); }
+  }
+  async function allocate(e) {
+    e.preventDefault();
+    if (busy || !result?.review) return;
+    setBusy(true);
+    setError('');
+    try {
+      const data = await api(path+'/allocate/'+id,{method:'POST',
+        body:{...result.input,review:result.review,confirm:true}});
+      allocated(data.allocation);
     } catch (err) { setError(err.message); }
     finally { setBusy(false); }
   }
   return <details className="rounded-lg border p-3">
     <summary className="cursor-pointer font-bold">پیش‌نمایش صورتحساب اصلی نوع اول · الگوی فروش</summary>
-    <p>این نمونه با زمان فعلی و اطلاعات تسویه سند ساخته می‌شود. الگوی اختصاصی قبوض خدماتی نیست. اطلاعات این فرم ذخیره یا ارسال مالیاتی نمی‌شود.</p>
+    <p>این نمونه با زمان فعلی و اطلاعات تسویه سند ساخته می‌شود. الگوی اختصاصی قبوض خدماتی نیست. پیش‌نمایش سریال مصرف نمی‌کند. ثبت قطعی تأیید جداگانه دارد.</p>
     <form onSubmit={submit} onChange={() => { setResult(null); setError(''); }}>
       <fieldset disabled={busy} className="grid gap-3 py-3 sm:grid-cols-2">
         {manual ? <p className="sm:col-span-2">مشخصات خریدار و تسویه از سند مستقل خوانده می‌شود.</p> : <>
@@ -266,6 +289,13 @@ function SalePreview({ draft, path, id, manual }) {
       {result.envelopeCheck?.delivery && <SimulationReport data={result.envelopeCheck.delivery} />}
       {result.warnings.map(w => <p role="alert" key={w}>{w}</p>)}
       <pre dir="ltr" className="max-h-96 overflow-auto rounded-md bg-muted p-3 text-left text-xs">{JSON.stringify(result.invoice, null, 2)}</pre>
+      {admin && result.review && !result.input.simulation && !result.warnings.length &&
+        result.envelopeCheck?.verified !== false && <form onSubmit={allocate} className="space-y-2 border-t pt-3">
+          <p>شماره پیشنهادی <bdi>{result.invoice.header.taxid}</bdi></p>
+          <p>زمان قطعی هنگام ثبت تعیین می‌شود. در صورت تغییر شماره باید پیش‌نمایش را تکرار کنید.</p>
+          <label className="block"><input type="checkbox" required disabled={busy} /> این سند از سپیدار ارسال نشده است و مصرف دائمی یک سریال را تأیید می‌کنم.</label>
+          <Button type="submit" disabled={busy}>{busy ? 'در حال ثبت…' : 'ثبت قطعی شماره بدون ارسال'}</Button>
+        </form>}
     </div>}
   </details>;
 }

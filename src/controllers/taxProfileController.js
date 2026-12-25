@@ -1,3 +1,4 @@
+import { checkLegacyConnection } from '../services/moadian/legacyConnection.js';
 import { preflight } from '../services/moadian/preflight.js';
 import { X509Certificate } from 'node:crypto';
 import TaxProfile from '../models/TaxProfile.js';
@@ -27,15 +28,17 @@ export async function taxProfile(req, res) {
   let profile = await TaxProfile.findById(id).lean();
   if (req.method !== 'GET') {
     const body = req.body;
+    const version = body?.version ?? 'v2';
+    if (!['v1','v2'].includes(version)) return res.status(400).json({message:'نسخه اتصال معتبر نیست.'});
     if (req.method === 'POST' && body?.mode === 'preflight' && body.companyId === id &&
-        Object.keys(body).length === 2) {
+        Object.keys(body).every(k=>['companyId','mode','version'].includes(k))) {
       return res.json(await preflight({
-        privateKey, certificate, publicKey:pem(process.env.MOADIAN_PUBLIC_KEY_PEM),
+        version, privateKey, certificate, publicKey:pem(process.env.MOADIAN_PUBLIC_KEY_PEM),
         passphrase:process.env.MOADIAN_KEY_PASSPHRASE,
       }));
     }
     if (body?.companyId !== id || typeof body.memoryId !== 'string' ||
-        Object.keys(body).some(k => !['companyId','memoryId'].includes(k)))
+        Object.keys(body).some(k => !['companyId','memoryId'].includes(k) && !(req.method === 'POST' && k === 'version')))
       return res.status(400).json({ message: 'اطلاعات شرکت را دوباره بارگیری کنید.' });
     const memoryId = normalizeDigits(body.memoryId).trim().toUpperCase();
     if (!/^[A-Z0-9]{6}$/.test(memoryId))
@@ -43,7 +46,9 @@ export async function taxProfile(req, res) {
     if (req.method === 'POST') {
       if (profile?.memoryId !== memoryId)
         return res.status(409).json({ message: 'ابتدا شناسه حافظه را ذخیره کنید.' });
-      const result = await checkMoadianConnection({
+      const check = version === 'v1' ? checkLegacyConnection : checkMoadianConnection;
+      const result = await check({
+        economicCode: normalizeDigits(settings.company.economicCode).trim(),
         clientId: memoryId, companyNationalId: id, certificate, privateKey,
         passphrase: process.env.MOADIAN_KEY_PASSPHRASE,
       });

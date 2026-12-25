@@ -1,3 +1,4 @@
+import { rehearseLegacyPacket } from './services/moadian/legacyPacket.js';
 import dotenv from 'dotenv';
 import mongoose from 'mongoose';
 import TaxProfile from './models/TaxProfile.js';
@@ -35,9 +36,16 @@ try {
   stage = 'باز کردن کلید فعال نسخه ۱';
   const {status,keys} = await activeCredentials(companyId,memory);
   if (status.locked || status.version!=='v1' || !keys.privateKey) throw Error();
-  stage = 'امضا، دریافت کلید عمومی سازمان و رمزگذاری محلی';
-  await localKeyCheck(invoice,keys);
-  console.log('امضا و بررسی امضا موفق بود. رمزگذاری محلی با کلید عمومی سازمان موفق بود.');
+  if (process.argv[3] === '--packet') {
+    stage = 'ساخت و بررسی بسته نسخه ۱ با کلید سازمان';
+    const result = await rehearseLegacyPacket(invoice,keys);
+    console.log(result.type, '| حجم داده رمز‌شده به بایت', result.bytes);
+    console.log('امضای صورتحساب و درخواست محلی تأیید شد. توکن آزمایشی است.');
+  } else {
+    stage = 'امضا، دریافت کلید عمومی سازمان و رمزگذاری محلی';
+    await localKeyCheck(invoice,keys);
+    console.log('امضا و بررسی امضا موفق بود. رمزگذاری محلی با کلید عمومی سازمان موفق بود.');
+  }
   console.log('سریال ۱ فقط نمونه است. هیچ سندی ذخیره یا ارسال نشد.');
 } catch (error) {
   console.error('آزمون ناموفق در مرحله', stage, error.http ? 'HTTP ' + error.http : '');

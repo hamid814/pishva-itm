@@ -1,4 +1,5 @@
 import { taxAccess, taxTabs } from '@/lib/taxAccess';
+import { canIssue } from '../pages/charge/charge';
 import { availableBillForms } from '../pages/billing/services';
 import { useState } from 'react';
 import { Link, useLocation } from 'wouter';
@@ -102,6 +103,12 @@ export default function Sidebar({ collapsed }) {
       !permission || user?.permissions?.includes(permission),
   );
 
+  const chargeItems = [
+    ...(canIssue(user?.permissions) ? [['صدور شارژ', '/charge/billing', PlusCircle]] : []),
+    ...(user?.permissions?.includes('charge.tariffs.read') ? [['تعرفه‌ها', '/charge/tariffs', Tags]] : []),
+    ...(canReadBills ? [['داشبورد و گزارش‌ها', '/charge/reports', ChartColumn]] : []),
+  ];
+
   const financeItems = [
     ['مدیریت مالی', '/finance', ChartColumn],
     ...(activeRole('contractor')
@@ -116,7 +123,8 @@ export default function Sidebar({ collapsed }) {
     ...(availableBillForms(user?.permissions).length
       ? [['قبض جدید', '/bills/new', PlusCircle]]
       : []),
-    ...(canReadBills ? [['مدیریت قبوض', '/bills', ReceiptText]] : []),
+    ...(canReadBills ? [['مدیریت قبوض', '/bills', ReceiptText],
+      ['عملیات صدور گروهی', '/bill-batches', ClipboardCheck]] : []),
     ...(canReadBills && ['accountant', 'admin', 'superuser'].some(activeRole)
       ? [['مدیریت پرداخت‌ها', '/payments', Banknote]]
       : []),
@@ -142,6 +150,7 @@ export default function Sidebar({ collapsed }) {
           },
         ]
       : []),
+    ...(chargeItems.length ? [{ title: 'مدیریت شارژ', href: '/charge', icon: ReceiptText, children: chargeItems }] : []),
     { title: 'مالی', href: '/finance', icon: Wallet, children: financeItems },
     ...(taxItems.length ? [{ title: 'مؤدیان', href: '/moadian', icon: ReceiptText, children: taxItems }] : []),
     { title: 'تنظیمات', href: '/settings', icon: Settings },

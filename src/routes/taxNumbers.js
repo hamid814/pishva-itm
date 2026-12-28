@@ -5,7 +5,7 @@ import { superuserOnly } from '../controllers/systemSettingsController.js';
 import { reviewId, requireApproval } from '../services/moadian/allocation.js';
 import { InputError } from '../services/moadian/drafts.js';
 import TaxAdjustment from '../models/TaxAdjustment.js';
-import { TaxInvoice, ManualInvoice, TaxSubmission } from '../models/TaxDocuments.js';
+import { TaxProduct, TaxInvoice, ManualInvoice, TaxSubmission } from '../models/TaxDocuments.js';
 import { checkEnvelope } from '../services/moadian/envelopeCheck.js';
 import Payment from '../models/Payment.js';
 import User from '../models/User.js';
@@ -118,13 +118,15 @@ async function buildSale(draft,memory,input,session=null) {
   const settings = await SystemSettings.findById('system').select('company').session(session).lean();
   // Queries on a single MongoDB transaction must run sequentially.
   const bill = manual ? null : await Bill.findById(draft.bill)
-    .select('contractor subtotal tax total paid status settledBy settlementOf').session(session).lean();
+    .select('contractor subtotal tax total paid status settledBy settlementOf lines').session(session).lean();
   const buyer = manual ? null : await User.findById(draft.contractor)
     .select('nationalId naturalOrLegal').session(session).lean();
   const records = manual ? [] : await Payment.find({ contractor:draft.contractor, status:'approved', 'allocations.bill':draft.bill })
     .select('contractor allocations status method amount tracking cheques.status operation._id')
     .sort({_id:1}).session(session).lean();
-  return previewSale({draft,seller:settings?.company,bill,buyer,records,input,memory,serial:draft.allocation?.serial ?? row.last+1,
+  const products = bill?.lines.some(line => line.charge)
+    ? await TaxProduct.find({ companyId:draft.companyId, active:true }).session(session).lean() : [];
+  return previewSale({draft,products,seller:settings?.company,bill,buyer,records,input,memory,serial:draft.allocation?.serial ?? row.last+1,
     now:draft.allocation?.invoice?.header?.indatim ?? Date.now()});
 }
 

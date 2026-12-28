@@ -8,12 +8,12 @@ const fields = {
   basisPoints: { type: Number, min: 0, max: 10000, required: true, validate: Number.isInteger },
 };
 const product = new mongoose.Schema({
-  companyId, ...fields, active: { type: Boolean, required: true }, updatedBy: ref('User'),
+  companyId, ...fields, chargeExempt: Boolean, exemptionReference: { type:String, maxlength:200 }, active: { type: Boolean, required: true }, updatedBy: ref('User'),
 }, { timestamps: true });
 product.index({ companyId: 1, service: 1 }, { unique: true });
 
 const line = new mongoose.Schema({ ...fields, title: String, unit: String, quantity: Number,
-  rate: Number, amount: Number, tax: Number, total: Number, rounding: Boolean }, { _id: false });
+  chargeExempt: Boolean, exemptionReference: { type:String, maxlength:200 }, gross: Number, discount: Number, rate: Number, amount: Number, tax: Number, total: Number, rounding: Boolean }, { _id: false });
 const allocation = new mongoose.Schema({
   memory: { type:String, required:true },
   serial: { type:Number, required:true, min:1 },
@@ -40,7 +40,7 @@ const invoice = new mongoose.Schema({
 // Separate collection preserves the existing unique company/bill index, including on deployed databases.
 const manualLine = line.clone();
 manualLine.path('service').required(false);
-manualLine.add({ discount:Number, gross:Number });
+
 const manual = new mongoose.Schema({
   ...common, source: { type:String, default:'manual', immutable:true },
   naturalOrLegal: { type:String, enum:['legal','natural'], required:true },

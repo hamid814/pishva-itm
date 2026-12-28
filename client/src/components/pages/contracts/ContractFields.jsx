@@ -1,3 +1,4 @@
+import { WaterDate as DateField } from '../water/WaterDate';
 import AreaField from './AreaField';
 import ContractNumberField from './ContractNumberField';
 import ContractWater from './ContractWater';
@@ -40,6 +41,8 @@ export default function ContractFields({ value, onChange, editing = false, dupli
             ? date.format('YYYY-MM-DD').replace(/[۰-۹]/g, digit => '۰۱۲۳۴۵۶۷۸۹'.indexOf(digit))
             : '')} />
       </div>
+      <DateField title="تاریخ خاتمه قرارداد (اختیاری)" value={value.contractEndDate || ''}
+        change={day => set('contractEndDate', day || null)} />
       {!editing && <ContractWater owner={owner} value={value.water} change={water => set('water', water)} />}
     </fieldset>
   );

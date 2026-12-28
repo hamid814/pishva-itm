@@ -1,3 +1,4 @@
+import TaxUnitPicker from './TaxUnitPicker';
 import { taxError } from '@/lib/taxAccess';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -27,6 +28,8 @@ export default function TaxDocuments({ companyId, access, products = false, init
   const current = data?.products?.find(p => p.service === service);
   const shown = view ?? (initial ? data : null);
   const draft = shown?.draft;
+  const chargeService = ['charge-fixed', 'charge-variable'].includes(data?.services?.find(s => s._id === service)?.code);
+  const charge = draft?.lines.some(line => line.chargeExempt);
   const manual = draft?.source === 'manual';
 
   async function run(task) {
@@ -39,6 +42,7 @@ export default function TaxDocuments({ companyId, access, products = false, init
   function saveProduct(e) {
     e.preventDefault();
     const body = Object.fromEntries(new FormData(e.currentTarget));
+    if (chargeService) body.chargeExempt = body.chargeExempt === 'on';
     body.active = body.active === 'on';
     run(async () => {
       await api(url + '/products/' + service, { method: 'PUT', body });
@@ -105,9 +109,10 @@ export default function TaxDocuments({ companyId, access, products = false, init
     </label>
     {service && <form key={service + JSON.stringify(current)} onSubmit={access.products ? saveProduct : e => e.preventDefault()} className="grid gap-3 sm:grid-cols-3">
       <label>شناسه ۱۳ رقمی<Input disabled={!access.products} dir="ltr" name="sstid" required maxLength={13} inputMode="numeric" defaultValue={current?.sstid} /></label>
-      <label>کد واحد (اختیاری)<Input disabled={!access.products} dir="ltr" name="mu" inputMode="numeric" maxLength={8} defaultValue={current?.mu} /></label>
+      <TaxUnitPicker disabled={!access.products} charge={chargeService} code={current?.mu} />
       <label>نرخ ارزش افزوده (%)<Input disabled={!access.products} dir="ltr" required name="rate" inputMode="decimal" defaultValue={current ? current.basisPoints / 100 : ''} /></label>
       <label><input type="checkbox" disabled={!access.products} name="active" defaultChecked={current?.active ?? true} /> فعال برای پیش‌نویس</label>
+      {chargeService && <label><input type="checkbox" disabled={!access.products} name="chargeExempt" /> شناسه، واحد و معافیت این خدمت را تأیید می‌کنم.</label>}
       {access.products && <Button type="submit">ذخیره تنظیمات خدمت</Button>}
     </form>}
     </>}
@@ -129,11 +134,12 @@ export default function TaxDocuments({ companyId, access, products = false, init
         <p>تسویه {['','نقدی','نسیه','ترکیبی'][draft.setm]} · دریافتی {money(draft.paid)} · مانده {money(draft.total-draft.paid)} ریال</p>
         {draft.trn && <p>پیگیری دریافت <bdi>{draft.trn}</bdi></p>}
       </div>}
+      {charge && <p role="alert">ذخیرهٔ سند، ابطال مستقیم قبض را مسدود می‌کند.</p>}
       {shown.cancelled && <p role="alert">قبض مبنا دیگر معتبر نیست یا تسویه اصلاحی دارد.</p>}
       <div className="overflow-auto"><table className="w-full whitespace-nowrap text-right [&_td]:p-2 [&_th]:p-2">
-        <thead><tr>{['کالا یا خدمت','شناسه','مقدار',...(manual?['بهای واحد','تخفیف']:[]),'مبلغ پایه','درصد','مالیات','جمع ریال'].map(h => <th key={h}>{h}</th>)}</tr></thead>
+        <thead><tr>{['کالا یا خدمت','شناسه','مقدار',...(manual || charge ? ['بهای واحد','ناخالص','تخفیف'] : []),'مبلغ پایه','درصد','مالیات','جمع ریال'].map(h => <th key={h}>{h}</th>)}</tr></thead>
         <tbody>{draft.lines.map((l,i) => <tr key={i} className="border-t">
-          <td>{l.title}</td><td>{l.sstid}</td><td>{money(l.quantity)} {l.unit}</td>{manual && <><td>{money(l.rate)}</td><td>{money(l.discount)}</td></>}<td>{money(l.amount)}</td>
+          <td>{l.title}{charge && l.exemptionReference && <p className="text-xs">مرجع معافیت · {l.exemptionReference}</p>}</td><td>{l.sstid}</td><td>{money(l.quantity)} {l.unit}</td>{(manual || charge) && <><td>{charge ? l.rate.toLocaleString('fa-IR', { maximumFractionDigits:8 }) : money(l.rate)}</td><td>{money(l.gross)}</td><td>{money(l.discount)}</td></>}<td>{money(l.amount)}</td>
           <td>{money(l.basisPoints / 100)}</td><td>{money(l.tax)}</td><td>{money(l.total)}</td>
         </tr>)}</tbody>
       </table></div>

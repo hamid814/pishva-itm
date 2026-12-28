@@ -72,7 +72,7 @@ test('subscription HTTP routes with a disposable local database', {
   process.env.JWT_SECRET = randomUUID();
   async function request(role, method, path, status, body) {
     const token = jwt.sign({ id: users[role] }, process.env.JWT_SECRET);
-    const endpoint = path.startsWith('/roles') || path.startsWith('/cheques') || path.startsWith('/receipts/') || path.startsWith('/bank-accounts') || path === '/system-settings' || path.startsWith('/bills') || path.startsWith('/contracts') || path.startsWith('/users') || path.startsWith('/water/')
+    const endpoint = path.startsWith('/roles') || path.startsWith('/cheques') || path.startsWith('/receipts/') || path.startsWith('/bank-accounts') || path.startsWith('/system-settings') || path.startsWith('/charge/') || path.startsWith('/bills') || path.startsWith('/contracts') || path.startsWith('/users') || path.startsWith('/water/')
       || path.startsWith('/contractors/') ? path : '/water/subscriptions' + path;
     const response = await fetch('http://127.0.0.1:' + server.address().port + '/api' + endpoint, {
       method, headers: { Cookie: 'token=' + token, ...(body instanceof FormData ? {} : { 'Content-Type': 'application/json' }) },
@@ -91,6 +91,11 @@ test('subscription HTTP routes with a disposable local database', {
     assert.equal(response.status, status, result);
     return JSON.parse(result);
   }
+  await request('admin', 'GET', '/charge/tariffs', 403);
+  await request('admin', 'POST', '/charge/tariffs', 403, {});
+  await request('admin', 'PUT', '/system-settings/charge', 403, {});
+  const chargeRates = await request('superuser', 'GET', '/charge/tariffs', 200);
+  assert.deepEqual(chargeRates.tariffs, []);
   const rates = '/water/tariffs';
   const tariff = { title: 'تعرفه نمونه', effectiveFrom: '۱۴۰۳-۰۱-۰۱', waterRate: '۲۸۵۰۰۰',
     monthlyFixedFee: 2500000, vatRate: 10, sewageRate: 0 };
@@ -774,7 +779,9 @@ test('subscription HTTP routes with a disposable local database', {
   await request('superuser', 'POST', reset, 200, temporary);
   assert.deepEqual(changedOwner.user.roles, ['employee']);
   const charged = await Contract.create({ user: user._id, contractNumber: 804, area: 50 });
-  const charge = await mongoose.model('Service').findOne({ code: 'charge' });
+  const charge = await mongoose.model('Service').create({
+    code: 'other', title: 'خدمت آزمایشی', unit: 'مترمربع', sourceType: 'Contract',
+  });
   await mongoose.model('Bill').create({ contractor: user._id, issuedBy: users.admin, status: 'issued',
     issuedOn: tehranToday(), dueOn: tehranToday(),
     lines: [{ service: charge._id, sourceId: charged._id, quantity: 50, rate: 100, amount: 5000 }] });

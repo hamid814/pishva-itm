@@ -3,7 +3,7 @@ import test from 'node:test';
 import { checkContractNumber, listContracts, updateContract } from '../src/controllers/contractController.js';
 import Contract from '../src/models/Contract.js';
 import User from '../src/models/User.js';
-import { defaultRoles } from '../src/rbac.js';
+import { defaultRoles, permissions } from '../src/rbac.js';
 
 const catalog = defaultRoles.map((role, i) => ({ ...role, _id: String(i), isActive: true }));
 const req = body => ({
@@ -35,11 +35,18 @@ test('contract updates are scoped to the owner permissions and normalize Jalali 
   t.mock.method(User, 'findById', async () => owner);
   const save = t.mock.method(contract, 'save', async () => contract.validate());
   const res = response();
-  await updateContract(req({ contractStartDate: '۱۴۰۴-۰۱-۰۲' }), res);
+  const authorized = body => {
+    const request = req(body);
+    request.actorRoles = request.actorRoles.map(role => ({
+      ...role, permissions: [...role.permissions, permissions.readCompanyAccounts],
+    }));
+    return request;
+  };
+  await updateContract(authorized({ contractStartDate: '۱۴۰۴-۰۱-۰۲' }), res);
   assert.equal(res.code, 200);
   assert.equal(contract.contractStartDate, '1404-01-02');
   owner.role = 'employee';
-  await updateContract(req({ area: 123 }), res);
+  await updateContract(authorized({ area: 123 }), res);
   assert.equal(res.code, 403);
   assert.equal(save.mock.callCount(), 1);
 });

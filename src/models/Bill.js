@@ -6,7 +6,8 @@ import Contract from './Contract.js';
 import WaterSubscription from './WaterSubscription.js';
 import WaterReading from './WaterReading.js';
 import WaterTariff from './WaterTariff.js';
-import { formatJalaliDate } from '../utils/date.js';
+import { validateChargeLines, chargeSnapshot } from './billCharge.js';
+import { formatJalaliDate, parseJalaliDate } from '../utils/date.js';
 import { waterCost } from '../utils/waterCost.js';
 
 const ref = model => ({ type: mongoose.Schema.Types.ObjectId, ref: model, required: true });
@@ -30,7 +31,11 @@ const line = new mongoose.Schema({
   description: { type: String, trim: true, maxlength: 1000 },
   quantity: { type: Number, required: true, min: 0, validate: Number.isFinite },
   unit: { type: String, required: true, trim: true },
-  rate: money(), amount: money(), tax: money(0), deduction: money(0), deductedTax: money(0), total: signedMoney(), paid: money(0),
+  rate: { type: Number, required: true, min: 0, validate(value) {
+    return this.charge ? Number.isFinite(value) : Number.isSafeInteger(value);
+  } },
+  charge: chargeSnapshot, discount: money(0),
+  amount: money(), tax: money(0), deduction: money(0), deductedTax: money(0), total: signedMoney(), paid: money(0),
   water,
 });
 
@@ -38,12 +43,22 @@ const BillCounter = mongoose.model('BillCounter', new mongoose.Schema({
   _id: String, sequence: Number,
 }, { versionKey: false }));
 
+function isFinal() { return this.status !== 'draft'; }
+
 const schema = new mongoose.Schema({
-  number: { type: String, required() { return !this.isNew; }, unique: true, immutable: true },
+  number: { type: String, trim: true, required() {
+    return !this.isNew && this.$locals.originalStatus !== 'draft' && this.status !== 'draft';
+  } },
+  candidateKey: String, sourceHash: String,
+  chargeDays: { type: [String], default: undefined, select: false },
+  batch: { type: mongoose.Schema.Types.ObjectId, ref: 'BillBatch' },
+  createdBy: { ...ref('User'), required() { return this.status === 'draft'; }, immutable: true },
+  discarded: new mongoose.Schema({ by: ref('User'), at: { type: Date, required: true } }, { _id: false }),
+  issueClaim: new mongoose.Schema({ at: Date, issuedOn: date, issuedBy: ref('User') }, { _id: false }),
   contractor: ref('User'),
-  issuedBy: ref('User'),
+  issuedBy: { ...ref('User'), required: isFinal },
   issuance: { type: String, enum: ['manual', 'smart'], default: 'manual' },
-  issuedOn: date, dueOn: date,
+  issuedOn: { ...date, required: isFinal }, dueOn: { ...date, required: isFinal },
   lines: { type: [line], required: true, validate: rows => rows.length > 0 },
   paymentOperations: { type: [mongoose.Schema.Types.ObjectId], default: undefined, select: false },
   settlementOf: { type: mongoose.Schema.Types.ObjectId, ref: 'Bill' },
@@ -59,16 +74,55 @@ const schema = new mongoose.Schema({
   }, { _id: false }),
 }, { timestamps: true, optimisticConcurrency: true });
 
+schema.index({ number: 1 }, { name: 'issued_number_unique', unique: true,
+  partialFilterExpression: { number: { $type: 'string', $gt: '' } } });
+schema.index({ batch: 1, candidateKey: 1 }, { unique: true,
+  partialFilterExpression: { candidateKey: { $type: 'string' } } });
+schema.index({ chargeDays: 1 }, { unique: true, partialFilterExpression: { chargeDays: { $exists: true } } });
 schema.index({ contractor: 1, status: 1, dueOn: 1 });
 schema.index({ 'lines.sourceId': 1, status: 1 });
+
+schema.pre(['find', 'findOne', 'countDocuments', 'distinct'], function () {
+  this.where({ discarded: null });
+});
+
+schema.pre(['insertMany', 'bulkWrite', 'deleteMany', 'findOneAndDelete'], function () {
+  throw new Error('عملیات مستقیم روی قبوض مجاز نیست.');
+});
+schema.pre('deleteOne', { query: true, document: true }, function () {
+  throw new Error('حذف مستقیم قبض مجاز نیست.');
+});
+
+// Ordinary query writes are limited to the existing versioned payment and settlement paths.
+schema.pre(['updateOne', 'updateMany', 'findOneAndUpdate', 'replaceOne', 'findOneAndReplace'], function () {
+  const update = this.getUpdate();
+  const filter = this.getFilter();
+  const allocation = update.$push?.paymentOperations && Number.isInteger(filter.__v) &&
+    String(update.$push.paymentOperations) === String(filter.paymentOperations?.$ne);
+  const allowed = {
+    $inc: /^__v$/, $unset: /^settledBy$/, $push: /^paymentOperations$/,
+    $set: allocation ? /^(updatedAt|paid|status|lines\.\d+\.paid)$/ : /^(updatedAt|settledBy)$/,
+    $setOnInsert: /^createdAt$/,
+  };
+  if (this.op !== 'updateOne' || this.getOptions().upsert || !filter._id || update.$inc?.__v !== 1 ||
+      (update.$set?.status && !['issued', 'partial', 'paid'].includes(update.$set.status)) ||
+      Object.entries(update).some(([op, fields]) => !allowed[op] ||
+        Object.keys(fields).some(key => !allowed[op].test(key)))) {
+    throw new Error('ویرایش مستقیم قبض مجاز نیست.');
+  }
+  this.and([{ status: { $in: ['issued', 'partial', 'paid'] } }]);
+});
 
 // Resolve references once, before issue. Later payments must retain the original service labels.
 async function resolveSources(bill) {
   const sources = bill.lines.map(l => l.sourceId);
-  const [services, subscriptions] = await Promise.all([
-    Service.find({ _id: { $in: bill.lines.map(l => l.service) }, isActive: true }).lean(),
-    WaterSubscription.find({ _id: { $in: sources } }).select('contracts').lean(),
-  ]);
+  const query = Service.find({ _id: { $in: bill.lines.map(l => l.service) }, isActive: true });
+  if (bill.$session()) query.session(bill.$session());
+  const services = await query.lean();
+  const charge = services.some(s => ['charge-fixed', 'charge-variable'].includes(s.code));
+  if (charge) return validateChargeLines(bill, services);
+  if (bill.lines.some(item => item.charge)) throw new Error('اطلاعات شارژ برای خدمت نامرتبط مجاز نیست.');
+  const subscriptions = await WaterSubscription.find({ _id: { $in: sources } }).select('contracts').lean();
   const ids = new Set();
   const periods = new Map();
   for (const item of bill.lines) {
@@ -93,7 +147,10 @@ async function resolveSources(bill) {
     }
     for (const id of item.contracts) ids.add(String(id));
   }
-  const count = await Contract.countDocuments({ _id: { $in: [...ids] }, user: bill.contractor });
+  const waterIds = bill.lines.filter(line => line.water).flatMap(line => line.contracts);
+  const count = await Contract.countDocuments({ _id: { $in: [...ids] }, user: bill.contractor,
+    ...(waterIds.length && { $nor: [{ _id: { $in: waterIds }, waterReviewRequired: true }] }),
+  });
   if (count !== ids.size) throw new Error('تمام قراردادها باید متعلق به طرف قرارداد قبض باشند.');
   for (const item of bill.lines) {
     item.deduction = 0;
@@ -142,31 +199,128 @@ schema.pre('validate', async function () {
   if (!this.lines?.length || this.lines.some(l => !l?.service || !l.sourceId)) {
     return this.invalidate('lines', 'حداقل یک ردیف با خدمت و منبع معتبر لازم است.');
   }
+  const original = this.$locals.originalStatus;
+  if (this.status === 'draft' && (this.number !== undefined || this.issuedOn !== undefined ||
+      this.issuedBy !== undefined || this.settledBy || this.discarded)) {
+    this.invalidate('status', 'پیش‌نویس شماره یا اطلاعات صدور قطعی ندارد.');
+  }
+  if (original === 'draft' && this.status !== 'draft' && !this.$locals.issuing) {
+    throw new Error('صدور پیش‌نویس فقط از مسیر مجاز انجام می‌شود.');
+  }
+  if (this.isNew && !['draft', 'issued'].includes(this.status) &&
+      !(this.status === 'paid' && this.settlementOf && this.total === 0)) {
+    this.invalidate('status', 'وضعیت اولیه قبض معتبر نیست.');
+  }
   if (this.dueOn < this.issuedOn) this.invalidate('dueOn', 'سررسید قبل از صدور است.');
   if (this.isNew || this.status === 'draft' || this.$locals.originalStatus === 'draft') await resolveSources(this);
+  if (this.isNew && this.status !== 'draft' && this.lines.some(l => l.charge)) {
+    this.invalidate('status', 'شارژ باید ابتدا به صورت پیش‌نویس ذخیره شود.');
+  }
   let subtotal = 0, tax = 0, paid = 0;
   for (const item of this.lines) {
-    item.total = item.amount + item.tax - item.deduction - item.deductedTax;
+    if (item.discount > item.amount || (!item.charge && item.discount)) {
+      item.invalidate('discount', 'تخفیف ردیف معتبر نیست.');
+    }
+    item.total = item.amount - item.discount + item.tax - item.deduction - item.deductedTax;
     if (item.paid > Math.max(0, item.total)) item.invalidate('paid', 'مبلغ پرداختی بیشتر از مبلغ ردیف است.');
-    subtotal += item.amount - item.deduction;
+    subtotal += item.amount - item.discount - item.deduction;
     tax += item.tax - item.deductedTax;
     paid += item.paid;
   }
   Object.assign(this, { subtotal, tax, paid, total: subtotal + tax });
+  if (this.total <= 0 && this.lines.some(l => l.charge || l.discount)) {
+    this.invalidate('total', 'معافیت کامل یا مبلغ صفر مجاز نیست.');
+  }
+  if ((this.isNew || original === 'draft') && paid) this.invalidate('paid', 'پرداخت قبل از صدور مجاز نیست.');
   if (paid > Math.max(0, this.total)) this.invalidate('paid', 'پرداخت از مانده تسویه بیشتر است.');
   if ((this.status === 'cancelled') !== !!this.cancellation) this.invalidate('status', 'مشخصات ابطال را بررسی کنید.');
   if (['draft', 'cancelled'].includes(this.status)) {
     if (paid) this.invalidate('paid', 'ابتدا تخصیص پرداخت را برگردانید.');
   } else {
-    this.status = paid === this.total ? 'paid' : paid ? 'partial' : 'issued';
+    const status = paid === this.total ? 'paid' : paid ? 'partial' : 'issued';
+    if (original && original !== 'draft' && this.isModified('status') && this.status !== status) {
+      this.invalidate('status', 'وضعیت قبض با پرداخت‌های آن سازگار نیست.');
+    }
+    this.status = status;
   }
 });
 
-function track(bill) { bill.$locals.originalStatus = bill.status; }
+function track(bill) {
+  bill.$locals.originalStatus = bill.status;
+  bill.$locals.discarded = !!bill.discarded;
+}
 schema.post('init', track);
 schema.post('save', track);
+
+// Standalone recovery: revoke only the expired claim we observed. Its final
+// compare-and-set can no longer succeed. Keep the pending counter for a retry.
+schema.statics.recoverChargeClaims = async function (contractIds) {
+  const expired = await this.find({ status: 'draft', 'lines.sourceId': { $in: contractIds },
+    'lines.charge': { $exists: true }, 'issueClaim.at': { $lt: new Date(Date.now() - 60000) } })
+    .select('issueClaim __v').lean();
+  for (const row of expired) {
+    await this.collection.updateOne({ _id: row._id, __v: row.__v, status: 'draft',
+      'issueClaim.at': row.issueClaim.at }, { $unset: { issueClaim: 1, chargeDays: 1 } });
+  }
+};
+
+// Claim a validated version before allocating. A retry after interruption reuses
+// the same counter entry, even if the previous write acknowledgement was lost.
+schema.statics.issueDraft = async function (id, { version, issuedBy, issuedOn, session = null }) {
+  const bill = await this.findById(id).session(session);
+  if (!bill) throw new Error('پیش‌نویس پیدا نشد.');
+  if (bill.status !== 'draft') {
+    if (bill.createdBy && bill.number && bill.status !== 'cancelled' &&
+        bill.issuedOn === normalizeDigits(issuedOn) && bill.issuedBy.equals(issuedBy)) return bill;
+    throw new Error('قبض قابل صدور نیست.');
+  }
+  if (!bill.createdBy || bill.__v !== version || bill.number || bill.lines.some(l => l.water) ||
+      (bill.issueClaim && (bill.issueClaim.issuedOn !== normalizeDigits(issuedOn) ||
+        !bill.issueClaim.issuedBy.equals(issuedBy)))) {
+    throw new Error('نسخه یا مسیر صدور پیش‌نویس معتبر نیست.');
+  }
+  bill.$locals.issuing = true;
+  bill.set({ status: 'issued', issuedBy, issuedOn });
+  await bill.validate();
+  const filter = { _id: bill._id, __v: version, status: 'draft', discarded: null };
+  const at = new Date();
+  // A single atomic write reserves every day before allocating a number.
+  const reservation = {};
+  if (bill.lines[0].charge) {
+    const first = bill.lines[0];
+    const day = parseJalaliDate(first.charge.start).utc(true).valueOf() / 86400000;
+    const length = bill.lines.reduce((n, l) => n + (l.serviceCode === 'charge-fixed' ? l.charge.days : 0), 0);
+    if (!length || length > 100000) throw new RangeError('بازه رزرو شارژ معتبر نیست.');
+    reservation.chargeDays = Array.from({ length }, (_, i) => first.sourceId + '/' + (day + i));
+  }
+  const claim = await this.collection.updateOne({ ...filter, $or: [
+    { issueClaim: null }, { 'issueClaim.at': { $lt: new Date(at.getTime() - 60000) } },
+  ] }, { $set: { ...reservation, issueClaim: { at, issuedBy: bill.issuedBy, issuedOn: bill.issuedOn } } }, { session });
+  if (!claim.matchedCount) throw new Error('پیش‌نویس تغییر کرده یا در حال صدور است.');
+  const year = bill.issuedOn.slice(0, 4);
+  const key = 'pending.' + bill.id;
+  const sequence = { $ifNull: ['$' + key, { $add: [{ $ifNull: ['$sequence', 0] }, 1] }] };
+  const counter = await BillCounter.collection.findOneAndUpdate({ _id: year }, [
+    { $set: { [key]: sequence, sequence: { $max: ['$sequence', sequence] } } },
+  ], { session, upsert: true, returnDocument: 'after', projection: { [key]: 1 } });
+  const number = year + '-' + String(counter.pending[bill.id]).padStart(5, '0');
+  const issued = await this.collection.updateOne({ ...filter, 'issueClaim.at': at }, {
+    $set: { status: bill.status, issuedBy: bill.issuedBy, issuedOn: bill.issuedOn, number, updatedAt: new Date() },
+    $unset: { issueClaim: 1 }, $inc: { __v: 1 },
+  }, { session });
+  if (!issued.matchedCount) throw new Error('صدور هم‌زمان است. وضعیت قبض را بررسی کنید.');
+  await BillCounter.collection.updateOne({ _id: year }, { $unset: { [key]: 1 } }, { session });
+  return this.findById(id).session(session);
+};
 // Previews validate without saving. Reserve a number only after validation succeeds.
 schema.pre('save', async function () {
+  if (this.isModified('chargeDays')) throw new Error('تغییر مستقیم رزرو مجاز نیست.');
+  if (this.$locals.discarded) throw new Error('پیش‌نویس حذف شده است.');
+  if (this.status === 'draft') {
+    if (this.issueClaim || this.isModified('issueClaim')) throw new Error('پیش‌نویس در حال صدور است.');
+    this.$where = { issueClaim: null, discarded: null };
+    return;
+  }
   if (!this.isNew || this.number) return;
   const year = this.issuedOn.slice(0, 4);
   const counter = await BillCounter.findOneAndUpdate(
@@ -180,6 +334,10 @@ schema.pre('save', function () {
   if (original === 'cancelled' || this.status === 'draft' ||
       this.directModifiedPaths().some(path => !/^(status|paid|updatedAt|cancellation(\..*)?|lines\.\d+\.paid)$/.test(path))) {
     throw new Error('تغییر مشخصات قبض صادرشده مجاز نیست.');
+  }
+  if (this.status === 'cancelled' && this.lines[0]?.charge) {
+    this.chargeDays = undefined;
+    this.markModified('chargeDays');
   }
 });
 

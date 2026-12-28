@@ -6,6 +6,8 @@ const schema = new mongoose.Schema({
   title: { type: String, required: true, trim: true, maxlength: 120 },
   unit: { type: String, required: true, trim: true, maxlength: 40 },
   sourceType: { type: String, required: true, immutable: true, enum: sourceTypes },
+  vatExempt: Boolean,
+  hasLevies: Boolean,
   isActive: { type: Boolean, default: true },
 }, { timestamps: true });
 

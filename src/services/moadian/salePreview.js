@@ -1,6 +1,6 @@
 import { normalizeDigits } from '../../utils/normalize.js';
 import { makeTaxId } from './taxId.js';
-import { InputError } from './drafts.js';
+import { InputError, draftFromBill } from './drafts.js';
 
 // RC_IITP.IS v7.9 pp. 34, 45–48, 70–78, 97. Type 1, original ordinary sale only.
 const methodCodes = { pos: 4, gateway: 5, transfer: 7, cheque: 1 };
@@ -58,7 +58,7 @@ function paymentRows(records, bill, warnings) {
   return rows;
 }
 
-export function previewSale({ draft, bill, seller, buyer, records, input, memory, serial, now }) {
+export function previewSale({ draft, bill, products = [], seller, buyer, records, input, memory, serial, now }) {
   check(draft && draft.status === 'draft' && !draft.sentViaSepidar, 'پیش‌نویس مجاز نیست یا از سپیدار ارسال شده است.');
   const manual = draft.source === 'manual';
   const { subtotal, tax, total } = draft;
@@ -70,6 +70,16 @@ export function previewSale({ draft, bill, seller, buyer, records, input, memory
       buyer && String(buyer._id) === String(draft.contractor) && buyer.nationalId === draft.buyerId &&
       (!draft.naturalOrLegal || draft.naturalOrLegal === buyer.naturalOrLegal) &&
       total === bill.total && tax === bill.tax && subtotal === bill.subtotal, 'خریدار یا وضعیت قبض تغییر کرده است.');
+  }
+  const charge = !manual && bill.lines?.some(line => line.charge);
+  if (charge || draft.lines.some(line => line.chargeExempt)) {
+    check(charge, 'قبض شارژ قابل تطبیق نیست.');
+    const fresh = draftFromBill(bill, products);
+    check(fresh.lines.length === draft.lines.length && fresh.lines.every((row, i) =>
+      Object.keys(row).every(key => key === 'service'
+        ? String(row.service) === String(draft.lines[i].service) : row[key] === draft.lines[i][key])),
+    'ردیف شارژ یا نگاشت مالیاتی آن تغییر کرده است.');
+    check(fresh.lines.every(row => row.chargeExempt), 'معافیت شارژ را تأیید کنید.');
   }
   const paid = manual ? draft.paid : bill.paid;
   check([subtotal, tax, total, paid].every(money) && subtotal > 0 && subtotal + tax === total && paid <= total,
@@ -84,12 +94,13 @@ export function previewSale({ draft, bill, seller, buyer, records, input, memory
   const cap = share(subtotal, paid, total);
   if (setm === 3) check(cap > 0 && cap < subtotal, 'سهم نقدی و نسیه باید هر دو مثبت باشند.');
   const body = draft.lines.map(l => {
-    check([l.amount, l.tax, l.rate, l.total, l.basisPoints].every(money) && l.basisPoints <= 10000 &&
+    check([l.amount, l.tax, l.total, l.basisPoints].every(money) && (charge || money(l.rate)) && l.basisPoints <= 10000 &&
       l.amount + l.tax === l.total && Number.isFinite(l.quantity) && l.quantity > 0 &&
       /^\d{13}$/.test(l.sstid) && (!l.mu || /^\d{1,8}$/.test(l.mu)), 'اطلاعات ردیف ناقص است.');
-    const gross = manual ? l.gross : l.amount;
-    const discount = manual ? l.discount : 0;
-    check(money(gross) && money(discount) && gross - discount === l.amount && amountMatches(l.quantity, l.rate, gross), 'تعداد و بهای واحد با مبلغ ردیف سازگار نیست · ' + l.title);
+    const gross = manual || charge ? l.gross : l.amount;
+    const discount = manual || charge ? l.discount : 0;
+    check(money(gross) && money(discount) && gross - discount === l.amount &&
+      (charge || amountMatches(l.quantity, l.rate, gross)), 'تعداد و بهای واحد با مبلغ ردیف سازگار نیست · ' + l.title);
     const diff = Math.abs(share(l.amount, l.basisPoints, 10000) - l.tax);
     check(!diff || (l.rounding && diff === 1), 'مالیات ردیف نیازمند بررسی است · ' + l.title);
     if (diff) warnings.add('اختلاف گرد کردن مالیات آبونمان به بررسی نیاز دارد.');

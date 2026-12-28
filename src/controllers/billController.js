@@ -1,3 +1,6 @@
+import { TaxInvoice } from '../models/TaxDocuments.js';
+import { hasPermission, permissions } from '../rbac.js';
+import { syncBatch } from './billBatchController.js';
 import Payment from '../models/Payment.js';
 import Bill from '../models/Bill.js';
 import SystemSettings from '../models/SystemSettings.js';
@@ -12,6 +15,54 @@ const missing = res => res.status(404).json({ message: 'قبض پیدا نشد.'
 const active = ['issued', 'partial', 'paid'];
 const limit = 15;
 
+export async function changeDraft(req, res) {
+  const { __v, dueOn, discounts, ...extra } = req.body ?? {};
+  const remove = req.method === 'DELETE';
+  const invalid = () => res.status(400).json({ message: 'نسخه، سررسید یا تخفیف ردیف‌ها معتبر نیست.' });
+  if (!isId(req.params.id) || !Number.isSafeInteger(__v) || Object.keys(extra).length ||
+      (remove && (dueOn !== undefined || discounts !== undefined))) return invalid();
+  const filter = { _id: req.params.id, status: 'draft', __v, issueClaim: null, number: null };
+  const stale = () => res.status(409).json({ message: 'پیش‌نویس تغییر کرده یا در دسترس نیست.' });
+  const draft = await Bill.findOne(filter);
+  if (!draft) return stale();
+  if (draft.batch && !hasPermission(req.actorRoles, permissions.createChargeBills)) {
+    return res.status(403).json({ message: 'اجازه ویرایش پیش‌نویس شارژ را ندارید.' });
+  }
+  if (remove) {
+    // Archive without revalidating a potentially obsolete tariff or owner.
+    const result = await Bill.collection.updateOne({ ...filter, _id: draft._id, discarded: null }, {
+      $set: { discarded: { by: req.user._id, at: new Date() }, updatedAt: new Date() }, $inc: { __v: 1 },
+    });
+    if (result.matchedCount) await syncBatch(draft.batch);
+    return result.matchedCount ? res.json({ deleted: true }) : stale();
+  }
+  if (dueOn === undefined && discounts === undefined) return invalid();
+  if (dueOn !== undefined) {
+    if (typeof dueOn !== 'string' || normalizeDigits(dueOn) < tehranToday()) return invalid();
+    draft.dueOn = dueOn;
+  }
+  if (discounts !== undefined) {
+    if (!Array.isArray(discounts) || !discounts.length) return invalid();
+    const seen = new Set();
+    for (const row of discounts) {
+      const line = isId(row?.line) && draft.lines.id(row.line);
+      if (!line?.charge || seen.has(line.id) || !Number.isSafeInteger(row.discount) ||
+          row.discount < 0 || row.discount > line.amount) return invalid();
+      seen.add(line.id);
+      line.discount = row.discount;
+    }
+  }
+  try {
+    await draft.save();
+    await syncBatch(draft.batch);
+    return res.json({ bill: draft });
+  } catch (error) {
+    if (error.name === 'ValidationError') return invalid();
+    if (['VersionError', 'DocumentNotFoundError', 'RangeError', 'Error'].includes(error.name)) return stale();
+    throw error;
+  }
+}
+
 export async function listBills(req, res) {
   const { search = '', status = '', page = '1', service = '' } = req.query;
   if (![search, status, page, service].every(v => typeof v === 'string') ||
@@ -22,7 +73,8 @@ export async function listBills(req, res) {
   const today = tehranToday();
   if (status === 'overdue') Object.assign(filter, { status: { $in: ['issued', 'partial'] }, dueOn: { $lt: today }, $expr: { $gt: ['$total', '$paid'] } });
   else if (status) filter.status = status;
-  if (service) filter['lines.serviceCode'] = service;
+  if (service) filter['lines.serviceCode'] = service === 'charge'
+    ? { $in: ['charge', 'charge-fixed', 'charge-variable'] } : service;
   const term = normalizeDigits(search).trim();
   if (term) {
     const literal = new RegExp(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
@@ -35,10 +87,11 @@ export async function listBills(req, res) {
   }
   const [rows, total] = await Promise.all([
     Bill.find(filter).sort({ createdAt: -1, _id: -1 }).skip((Number(page) - 1) * limit).limit(limit)
-      .select('number contractor issuedOn dueOn status total paid lines.serviceTitle').populate('contractor', 'name').lean(),
+      .select('number contractor issuedOn dueOn status total paid lines.serviceTitle lines.charge.start lines.charge.end').populate('contractor', 'name').lean(),
     Bill.countDocuments(filter),
   ]);
   res.json({ bills: rows.map(({ lines, ...row }) => ({ ...row,
+    ...(lines[0]?.charge && { chargePeriod: { start: lines[0].charge.start, end: lines.at(-1).charge.end } }),
     services: [...new Set(lines.map(l => l.serviceTitle))],
     overdue: ['issued', 'partial'].includes(row.status) && row.total > row.paid && row.dueOn < today })),
     total, pages: Math.ceil(total / limit) });
@@ -91,7 +144,7 @@ export async function cancelBill(req, res) {
   const bill = await Bill.findById(req.params.id);
   if (!bill) return missing(res);
   if (bill.status === 'cancelled') {
-    await releaseBill(bill);
+    if (!bill.lines[0]?.charge) await releaseBill(bill);
     return res.status(409).json({ message: 'این قبض قبلاً باطل شده است.' });
   }
   if (bill.settledBy) return res.status(409).json({ message: 'ابتدا قبض تسویه را باطل کنید.' });
@@ -101,6 +154,12 @@ export async function cancelBill(req, res) {
   if (await Payment.exists({ bill: bill._id, status: { $in: ['review', 'pending', 'approved'] } })) {
     return res.status(409).json({ message: 'ابتدا پرداخت‌های ثبت‌شده برای این قبض را تعیین تکلیف کنید.' });
   }
+  if (bill.lines[0]?.charge && await Payment.exists({ $or: [
+    { 'allocations.bill': bill._id }, { 'operation.rows.bill': bill._id },
+  ] })) return res.status(409).json({ message: 'ابتدا تخصیص پرداخت یا عملیات بازگشت چک را تعیین تکلیف کنید.' });
+  if (bill.lines[0]?.charge && await TaxInvoice.exists({ bill: bill._id })) {
+    return res.status(409).json({ message: 'ابتدا وضعیت سند مالیاتی شارژ را تعیین تکلیف کنید.' });
+  }
   bill.status = 'cancelled';
   bill.cancellation = { reason, by: req.user._id, at: new Date() };
   try { await bill.save(); }
@@ -108,6 +167,7 @@ export async function cancelBill(req, res) {
     if (err.name === 'VersionError') return res.status(409).json({ message: 'قبض تغییر کرده است. دوباره بررسی کنید.' });
     throw err;
   }
-  await releaseBill(bill);
+  if (!bill.lines[0]?.charge) await releaseBill(bill);
+  await syncBatch(bill.batch);
   res.json({ number: bill.number, status: bill.status });
 }

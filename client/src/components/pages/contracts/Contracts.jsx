@@ -10,6 +10,7 @@ import {
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog';
 import ContractFilters from './ContractFilters';
+import Ownership from './Ownership';
 import OwnerPicker from './OwnerPicker';
 import ContractFields from './ContractFields';
 
@@ -21,8 +22,8 @@ function ContractForm({ row, editing, close, saved }) {
 
   async function submit(event) {
     event.preventDefault();
-    const { area, address, plateNumber, businessType, contractStartDate, contractNumber } = values;
-    const data = { area: Number(area), address, plateNumber, businessType, contractStartDate };
+    const { area, address, plateNumber, businessType, contractStartDate, contractEndDate, contractNumber } = values;
+    const data = { area: Number(area), address, plateNumber, businessType, contractStartDate, contractEndDate };
     setBusy(true);
     setError('');
     try {
@@ -115,6 +116,7 @@ const columns = [
     row.area?.toLocaleString('fa-IR', { maximumFractionDigits: 10 }) },
   { key: 'businessType', label: 'نوع فعالیت' },
   { key: 'contractStartDate', label: 'تاریخ شروع', dir: 'ltr' },
+  { key: 'contractEndDate', label: 'تاریخ خاتمه', dir: 'ltr' },
   { key: 'plateNumber', label: 'پلاک' },
   { key: 'address', label: 'آدرس', className: 'max-w-60 whitespace-normal' },
 ];
@@ -156,6 +158,7 @@ function ContractList({ owner, accountId }) {
     Number(!!(filters.minArea || filters.maxArea));
   const [search, setSearch] = useState(() => history.state?.contractNumber ?? '');
   const [page, setPage] = useState(1);
+  const [ownership, setOwnership] = useState(null);
   const [dialog, setDialog] = useState(null);
   const [target, setTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
@@ -280,6 +283,7 @@ function ContractList({ owner, accountId }) {
                   </td>
                 ))}
                 <td className="p-3">
+                  {!row.embedded && <Button size="sm" variant="outline" onClick={() => setOwnership(row)}>مالکیت</Button>}
                   {row.canEdit && <Button variant="ghost" size="sm" onClick={() => setDialog({ row, editing: true })}>
                     <Pencil size={15} /> ویرایش
                   </Button>}
@@ -301,6 +305,9 @@ function ContractList({ owner, accountId }) {
         <Button variant="outline" disabled={page >= pages} onClick={() => setPage(page + 1)}>بعدی</Button>
       </footer>
       {notice && <p role="status">{notice}</p>}
+      {ownership && <Ownership row={ownership} close={() => setOwnership(null)} saved={message => {
+        setOwnership(null); setNotice(message); refresh(n => n + 1);
+      }} />}
       {target && <Dialog open onOpenChange={open => { if (!open && !deleting) setTarget(null); }}>
         <DialogContent dir="rtl">
           <DialogHeader>

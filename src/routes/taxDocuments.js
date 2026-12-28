@@ -16,7 +16,7 @@ import Service from '../models/Service.js';
 import SystemSettings from '../models/SystemSettings.js';
 import { ManualInvoice, TaxProduct, TaxInvoice, TaxSubmission } from '../models/TaxDocuments.js';
 import { normalizeDigits } from '../utils/normalize.js';
-import { draftFromBill, mapping, InputError } from '../services/moadian/drafts.js';
+import { draftFromBill, mapping, chargeMapping, InputError } from '../services/moadian/drafts.js';
 
 const router = Router({ mergeParams: true });
 router.use(async (req, res, next) => {
@@ -34,8 +34,8 @@ router.use('/numbers/:memory', authorize(p.taxBatch), taxNumbers);
 router.get('/', async (req, res) => {
   const companyId = res.locals.taxCompany;
   const [services, products] = await Promise.all([
-    Service.find().select('title unit isActive').sort({ title: 1 }).lean(),
-    TaxProduct.find({ companyId }).select('service sstid mu basisPoints active').lean(),
+    Service.find().select('title unit isActive code').sort({ title: 1 }).lean(),
+    TaxProduct.find({ companyId }).select('service sstid mu basisPoints active chargeExempt').lean(),
   ]);
   res.json({ services, products });
 });
@@ -45,7 +45,8 @@ router.put('/products/:id', authorize(p.taxProducts), async (req, res) => {
   const companyId = res.locals.taxCompany;
   if (!/^[a-f\d]{24}$/i.test(service) || !await Service.exists({ _id: service }))
     return res.status(404).json({ message: 'خدمت پیدا نشد.' });
-  const values = mapping(req.body);
+  const charge = await Service.exists({ _id: service, code: { $in: ['charge-fixed', 'charge-variable'] } });
+  const values = charge ? chargeMapping(mapping(req.body), req.body.chargeExempt) : mapping(req.body);
   await TaxProduct.updateOne({ companyId, service }, { $set: { ...values, updatedBy: req.user._id } },
     { upsert: true, runValidators: true });
   res.json({ saved: true });
@@ -71,7 +72,7 @@ router.post('/manual', authorize(p.taxCreate), async (req, res) => {
   const companyId = res.locals.taxCompany;
   const input = req.body ?? {};
   const [services, products] = await Promise.all([
-    Service.find({ isActive:true }).select('title unit').lean(),
+    Service.find({ isActive:true, code: { $nin:['charge-fixed','charge-variable'] } }).select('title unit').lean(),
     TaxProduct.find({ companyId, active:true }).select('service sstid mu basisPoints').lean(),
   ]);
   const names = new Map(services.map(s=>[String(s._id),s]));
@@ -105,8 +106,23 @@ router.post('/drafts', authorize(p.taxCreate), async (req, res) => {
     return res.status(409).json({ message: 'اطلاعات تغییر کرده است. پیش‌نمایش را دوباره بگیرید.' });
   const { sentViaSepidar = false } = req.body;
   if (typeof sentViaSepidar !== 'boolean') throw new InputError('وضعیت ارسال نامعتبر است.');
-  const saved = await TaxInvoice.create({ ...draft, createdBy: req.user._id, sentViaSepidar,
-    sepidarChanges: sentViaSepidar ? [{ marked: true, by: req.user._id, at: new Date() }] : undefined });
+  const document = { ...draft, createdBy: req.user._id, sentViaSepidar,
+    sepidarChanges: sentViaSepidar ? [{ marked: true, by: req.user._id, at: new Date() }] : undefined };
+  let saved;
+  if (bill.lines.some(line => line.charge)) {
+    // Serialize the first tax record with optimistic cancellation of the same bill.
+    try {
+      saved = await Bill.db.transaction(async session => {
+        const lock = await Bill.updateOne({ _id: bill._id, __v: bill.__v, status: bill.status },
+          { $inc: { __v: 1 } }, { session, timestamps: false });
+        if (!lock.matchedCount) throw new InputError('قبض تغییر کرده است. پیش‌نمایش را تکرار کنید.');
+        return new TaxInvoice(document).save({ session });
+      });
+    } catch (error) {
+      if (error.code === 20) throw new InputError('ذخیره امن سند شارژ نیاز به پشتیبانی تراکنش در پایگاه داده دارد.');
+      throw error;
+    }
+  } else saved = await TaxInvoice.create(document);
   res.status(201).json({ draft: saved, history: [] });
 });
 
@@ -120,6 +136,8 @@ router.post('/drafts/:id/reference', authorize(p.taxUpdate), async (req,res) => 
   if (!/^[a-f0-9]{24}$/i.test(invoice)) throw new InputError('سند مبنا معتبر نیست.');
   const source = await findDraft({companyId,_id:invoice});
   if (!source) return res.status(404).json({message:'سند پیدا نشد.'});
+  if (source.lines?.some(line => line.chargeExempt))
+    throw new InputError('اصلاح مالیاتی شارژ تا تعیین زنجیره سند جایگزین مسدود است.');
   const last = await TaxAdjustment.findOne({companyId,invoice}).sort({revision:-1}).lean();
   const head = await latestReference(companyId,invoice);
   const attempt = await TaxSubmission.findOne({companyId,invoice}).sort({createdAt:-1}).lean();
@@ -138,6 +156,8 @@ router.post('/drafts/:id/adjustment', authorize(p.taxCreate), async (req, res) =
   if (!/^[a-f0-9]{24}$/i.test(invoice)) throw new InputError('سند مبنا معتبر نیست.');
   const source = await findDraft({ companyId, _id:invoice });
   if (!source) return res.status(404).json({ message:'سند مبنا پیدا نشد.' });
+  if (source.lines?.some(line => line.chargeExempt))
+    throw new InputError('اصلاح مالیاتی شارژ تا تعیین زنجیره سند جایگزین مسدود است.');
   const last = await TaxAdjustment.findOne({companyId,invoice}).sort({revision:-1}).lean();
   const result = prepareAdjustment(source,await latestReference(companyId,invoice),req.body);
   const revision = (last?.revision ?? 0) + 1;

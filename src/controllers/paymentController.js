@@ -57,7 +57,7 @@ export async function paymentAccess(req, res, next) {
   if (!manager(req) && !role(req, 'accountant')) return fail(res, 'دسترسی مالی ندارید.', 403);
   if (!isId(req.params.id)) return fail(res, 'شناسه قبض معتبر نیست.');
   req.bill = await Bill.findById(req.params.id).select('contractor total paid status __v').lean();
-  if (!req.bill) return fail(res, 'قبض پیدا نشد.', 404);
+  if (!req.bill || req.bill.status === 'draft') return fail(res, 'قبض پیدا نشد.', 404);
   next();
 }
 

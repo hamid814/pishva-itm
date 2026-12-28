@@ -47,7 +47,12 @@ export async function calculateBill(id, actor, input, issue, smart = null) {
   }
   const branch = smart?.branch ?? await WaterSubscription.findById(id).select('contracts __v').lean();
   if (!branch) return reject('انشعاب پیدا نشد.', 404);
-  const owner = await Contract.findById(branch.contracts[0]).select('user').lean();
+  const contracts = await Contract.find({ _id: { $in: branch.contracts } }).select('user waterReviewRequired').lean();
+  const owner = contracts[0];
+  if (!owner || contracts.length !== branch.contracts.length ||
+      contracts.some(c => c.waterReviewRequired || !c.user.equals(owner.user))) {
+    return reject('مالکیت انشعاب آب نیازمند بررسی یا تفکیک است.', 409);
+  }
   const readings = await WaterReading.find({ subscription: id, ...billable, _id: { $in: [fromReading, toReading] } })
     .select('readingDate value assessment isEstimated estimatedConsumption __v').sort({ readingDate: 1 }).lean();
   const [first, last] = readings;

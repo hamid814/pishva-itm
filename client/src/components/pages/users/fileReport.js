@@ -1,3 +1,4 @@
+import { lastDay } from '../charge/charge.js';
 import { methods, states } from '../paymentLabels.js';
 
 const labels = { issued: 'صادرشده', paid: 'تسویه', partial: 'پرداخت ناقص', cancelled: 'باطل', draft: 'پیش‌نویس' };
@@ -40,13 +41,16 @@ export function report(data, contract, branch, from, to) {
   }).filter(b => b.lines.length);
   const selected = bills.filter(b => within(b.issuedOn));
   const active = selected.filter(valid);
-  const water = [], debtRows = [];
+  const water = [], charges = [], debtRows = [];
   for (const b of active) for (const l of b.lines) {
     const ref = [b.number, numbers(l.contracts), meters.get(l.sourceId)];
     if (l.serviceCode === 'water' && l.water && !b.settledBy) {
       water.push([...ref, l.water.start, l.water.end, l.water.isEstimated ? 'مصرف برآوردی' : 'قرائت واقعی', l.quantity]);
     }
-    if (l.total !== l.paid) debtRows.push([...ref, l.serviceTitle, l.water?.start, l.water?.end, b.dueOn,
+    if (l.charge) charges.push([b.number, numbers(l.contracts), l.serviceTitle, l.charge.start,
+      lastDay(l.charge.end), l.discount ?? 0, l.total, l.paid]);
+    if (l.total !== l.paid) debtRows.push([...ref, l.serviceTitle, l.charge?.start ?? l.water?.start,
+      l.charge ? lastDay(l.charge.end) : l.water?.end, b.dueOn,
       b.dueOn < data.today ? 'گذشته' : 'جاری', l.total, l.paid, l.total - l.paid]);
   }
   const lines = new Set(bills.flatMap(b => b.lines.map(l => l._id)));
@@ -71,5 +75,5 @@ export function report(data, contract, branch, from, to) {
   const overdue = sum(active.filter(b => b.dueOn < data.today), 'debt');
   return { contracts, subscriptions, numbers, meter, water, debtRows, payments, ledger, debt, overdue,
     volume: water.reduce((n,r) => n + r.at(-1), 0), total: sum(active, 'total'), paid: sum(active, 'paid'),
-    bills: selected.map(b => [b.number, b.issuedOn, b.dueOn, labels[b.status], b.total, b.paid, b.debt]) };
+    charges, bills: selected.map(b => [b.number, b.issuedOn, b.dueOn, labels[b.status], b.total, b.paid, b.debt]) };
 }

@@ -1,7 +1,7 @@
 import User from '../models/User.js';
 import Contract, { parseArea, parseContractNumber } from '../models/Contract.js';
 import {
-  addContract, createAccount, editableUser, withContracts,
+  hasContractBills, addContract, createAccount, editableUser, withContracts,
   saveAccountAndContract, saveInitialContracts,
 } from '../utils/contracts.js';
 import { canManage, requestedRoles, roleCodes } from '../utils/userRoles.js';
@@ -123,10 +123,10 @@ function parseInitialContracts(body, role, actor) {
     }
     if (problem) return { problem: label + ' — ' + problem };
     numbers.add(contractNumber);
-    const { area, contractStartDate, businessType, address, plateNumber } = row;
+    const { area, contractStartDate, contractEndDate, businessType, address, plateNumber } = row;
     const parsed = parseWater(row.water, actor, false);
     if (parsed.problem) return parsed;
-    initialContracts.push({ contractNumber, area, contractStartDate, businessType, address, plateNumber,
+    initialContracts.push({ contractNumber, area, contractStartDate, contractEndDate, businessType, address, plateNumber,
       water: parsed.water });
   }
   return { initialContracts };
@@ -207,7 +207,7 @@ export const createUser = async (req, res) => {
       userData.contactInfo = readContacts(req.body);
       if (userData.contactInfo === null) return res.status(400).json({ message: 'اطلاعات رابط‌ها نامعتبر است.' });
     }
-    const { user, contracts } = await createAccount(userData, initialContracts);
+    const { user, contracts } = await createAccount(userData, initialContracts, req.user?._id);
     const createdUser = withContracts(user.toObject(), contracts);
     createdUser.canEdit = canManage(req.actorRoles, user, req.roleCatalog, 'update');
     createdUser.roles = roleCodes(user, req.roleCatalog);
@@ -368,12 +368,12 @@ export const createAdditionalContract = async (req, res) => {
     if (!canManage(req.actorRoles, user, req.roleCatalog, 'update')) {
       return res.status(403).json({ message: 'اجازه افزودن قرارداد به این حساب را ندارید.' });
     }
-    const { contractNumber, area, address, businessType, plateNumber, contractStartDate } = req.body;
+    const { contractNumber, area, address, businessType, plateNumber, contractStartDate, contractEndDate } = req.body;
     const parsed = parseWater(req.body.water, req.actorRoles, true);
     if (parsed.problem) return res.status(parsed.status ?? 400).json({ message: parsed.problem });
     const contract = await addContract(user, {
-      contractNumber, area, address, businessType, plateNumber, contractStartDate, water: parsed.water,
-    });
+      contractNumber, area, address, businessType, plateNumber, contractStartDate, contractEndDate, water: parsed.water,
+    }, req.user?._id);
     return res.status(201).json({ contract });
   } catch (error) {
     if (error.code === 'LEGACY_CONTRACT' || error.code === 'WATER_CONFLICT') return res.status(409).json({ message: error.message });
@@ -427,8 +427,8 @@ export const updateUser = async (req, res) => {
         return res.status(403).json({ message: 'اجازه ثبت اولین قرارداد را ندارید.' });
       }
       if (wasContractor && assignment.role !== 'contractor' &&
-          (user.contractNumber || await Contract.exists({ user: user._id }))) {
-        return res.status(409).json({ message: 'تا زمانی که کاربر مالک قرارداد است، حذف نقش طرف قرارداد ممکن نیست.' });
+          (user.contractNumber || await Contract.exists({ $or: [{ user: user._id }, { 'ownershipHistory.owner': user._id }] }))) {
+        return res.status(409).json({ message: 'برای حفظ دسترسی به سوابق قرارداد، حذف نقش طرف قرارداد ممکن نیست.' });
       }
       user.set(assignment);
     }
@@ -445,7 +445,7 @@ export const updateUser = async (req, res) => {
       plateNumber,
       contractNumber,
       area,
-      contractStartDate,
+      contractStartDate, contractEndDate,
     } = req.body;
 
     const isActive = parseBoolean(req.body.isActive);
@@ -471,7 +471,7 @@ export const updateUser = async (req, res) => {
     } else if (req.body.contracts !== undefined) {
       return res.status(400).json({ message: 'ثبت گروهی قرارداد فقط هنگام افزودن نقش طرف قرارداد مجاز است.' });
     }
-    const changingContract = [area, contractNumber, businessType, address, plateNumber, contractStartDate]
+    const changingContract = [area, contractNumber, businessType, address, plateNumber, contractStartDate, contractEndDate]
       .some(value => value !== undefined);
     const contract = req.body.contractId !== undefined
       ? contracts.find(c => String(c._id) === req.body.contractId)
@@ -480,7 +480,7 @@ export const updateUser = async (req, res) => {
       return res.status(404).json({ message: 'قرارداد متعلق به این حساب پیدا نشد.' });
     }
     if (!initializing && user.role === 'contractor' && !user.contractNumber && !contract &&
-        (changingContract || !contracts.length)) {
+        changingContract) {
       return res.status(400).json({ message: 'قرارداد موردنظر را برای ویرایش مشخص کنید.' });
     }
     const target = contract ?? user;
@@ -517,7 +517,7 @@ export const updateUser = async (req, res) => {
         address,
         plateNumber,
         area,
-        contractStartDate,
+        contractStartDate, contractEndDate,
       };
 
       Object.entries(contractorFields).forEach(([key, value]) => {
@@ -526,6 +526,9 @@ export const updateUser = async (req, res) => {
         }
       });
 
+      if (area !== undefined && target.isModified('area') && await hasContractBills(target._id)) {
+        return res.status(409).json({ message: 'اصلاح مساحت پس از صدور قبض نیازمند بررسی است.' });
+      }
       if (
         target.contractStartDate &&
         !isValidJalaliDate(target.contractStartDate)
@@ -546,8 +549,9 @@ export const updateUser = async (req, res) => {
     }
     await user.validate();
     if (initializing) {
-      await saveInitialContracts(user, contracts, initialRows);
+      await saveInitialContracts(user, contracts, initialRows, req.user?._id);
     } else if (contract?.isModified()) {
+      contract.$locals.actor = req.user?._id;
       await contract.validate();
       await saveAccountAndContract(user, contract);
     } else {

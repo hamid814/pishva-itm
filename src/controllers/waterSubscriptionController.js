@@ -20,7 +20,7 @@ function contractAndOwner() {
     { $lookup: {
       from: 'contracts', localField: 'contracts', foreignField: '_id', as: 'contracts',
       pipeline: [
-        { $project: { contractNumber: 1, plateNumber: 1, address: 1, user: 1 } },
+        { $project: { contractNumber: 1, plateNumber: 1, address: 1, user: 1, waterReviewRequired: 1 } },
         { $sort: { contractNumber: 1 } },
       ],
     } },
@@ -39,7 +39,11 @@ function details() {
       pipeline: [{ $project: { name: 1, readingOrder: 1 } }],
     } },
     { $set: {
-      street: { $first: '$street' }, owner: { $first: '$owner' },
+      street: { $first: '$street' },
+      owner: { $cond: [{ $eq: [{ $size: '$owner' }, 1] }, { $first: '$owner' }, null] },
+      waterReviewRequired: { $or: [
+        { $gt: [{ $size: '$owner' }, 1] }, { $in: [true, '$contracts.waterReviewRequired'] },
+      ] },
       lastConnection: { $reduce: {
         input: '$connectionHistory', initialValue: null,
         in: { $cond: [{ $or: [{ $eq: ['$$value', null] }, { $gte: ['$$this.date', '$$value.date'] }] },

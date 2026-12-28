@@ -3,7 +3,88 @@ import { checkEnvelope } from './envelopeCheck.js';
 import { sealInvoice } from './invoiceEnvelope.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { chargeMapping, draftFromBill } from './drafts.js';
+import { billChanges, planAllocation } from '../../utils/paymentAllocation.js';
 import { previewSale } from './salePreview.js';
+
+function chargeExample() {
+  const x = example(0);
+  const line = { _id:'line', service:'fixed', serviceTitle:'شارژ', unit:'قرارداد', quantity:1,
+    rate:10000, amount:10000, discount:2500, total:7500, paid:0, tax:0,
+    charge:{ vatExempt:true, hasLevies:false, effectiveUnitRate:{ numerator:'10000', denominator:'1' } } };
+  Object.assign(x.bill, { lines:[line], subtotal:7500, total:7500, tax:0 });
+  x.products = [chargeMapping({ service:'fixed', active:true, sstid:'0123456789012', mu:'001', basisPoints:0 }, true)];
+  Object.assign(x.draft, draftFromBill(x.bill, x.products));
+  return x;
+}
+
+test('charge sale reconciles gross, discount and exempt net with the issued bill', () => {
+  const x = chargeExample();
+  const { header, body } = previewSale(x).invoice;
+  assert.deepEqual([header.tprdis, header.tdis, header.tadis, header.tvam, header.tbill], [10000,2500,7500,0,7500]);
+  assert.deepEqual([body[0].prdis,body[0].dis,body[0].adis,body[0].tsstam],[10000,2500,7500,7500]);
+  x.draft.lines[0].gross++;
+  x.draft.lines[0].discount++;
+  assert.throws(() => previewSale(x), /شارژ/);
+});
+
+test('charge rejects missing confirmation, wrong unit mapping, fractional rates and rounding drift', () => {
+  const { bill, products } = chargeExample();
+  const [p] = products;
+  assert.throws(() => chargeMapping(p,false));
+  assert.throws(() => chargeMapping({...p,mu:''},true));
+  assert.throws(() => chargeMapping({...p,basisPoints:1},true));
+  for (const change of [{sstid:'123'},{mu:''},{chargeExempt:false},{basisPoints:1},{active:false}])
+    assert.throws(() => draftFromBill(bill,[{...p,...change}]));
+  for (const change of [{quantity:1.01},{rate:9999.99},{charge:{...bill.lines[0].charge,vatExempt:false}}])
+    assert.throws(() => draftFromBill({...bill,lines:[{...bill.lines[0],...change}]},products));
+  assert.throws(() => draftFromBill({...bill,status:'draft'},products));
+});
+
+test('exact eight-place charge price survives tax preview without rounding', () => {
+  const x = chargeExample();
+  const line = x.bill.lines[0];
+  Object.assign(line, { quantity:100000000, rate:0.00010001, amount:10001, discount:2501 });
+  line.charge.effectiveUnitRate = { numerator:'10001', denominator:'100000000' };
+  Object.assign(x.draft, draftFromBill(x.bill,x.products));
+  const preview = previewSale(x);
+  assert.deepEqual(preview.warnings,[]);
+  const { body, header } = preview.invoice;
+  assert.equal(body[0].fee,0.00010001);
+  assert.equal(header.tbill,7500);
+  assert.equal(header.tprdis,10001);
+  assert.equal(header.tdis,2501);
+  line.charge.effectiveUnitRate.numerator = '10002';
+  assert.throws(() => previewSale(x), /دقیق/);
+  line.rate = 1/3;
+  line.charge.effectiveUnitRate = { numerator:'1', denominator:'3' };
+  assert.throws(() => draftFromBill(x.bill,x.products), /اعشار/);
+});
+
+test('legacy evidence is optional but the current mapping and confirmation must still match', () => {
+  const x = chargeExample();
+  assert.equal(x.draft.lines[0].exemptionReference, undefined);
+  x.draft.lines[0].exemptionReference = 'legacy';
+  assert.equal(previewSale(x).invoice.header.tbill,7500);
+  x.products[0].mu = '002';
+  assert.throws(() => previewSale(x), /نگاشت/);
+  x.products[0].mu = '001';
+  x.products[0].chargeExempt = false;
+  assert.throws(() => previewSale(x), /معافیت/);
+});
+
+test('charge payment applies net once and leaves excess as credit', () => {
+  const { bill } = chargeExample();
+  const payment = { contractor:bill.contractor, amount:10000 };
+  const {rows,remaining} = planAllocation(payment,[bill],'fifo');
+  assert.equal(remaining,2500);
+  assert.equal(rows[0].amount,7500);
+  assert.equal(billChanges(bill,rows,false,'op').$set.status,'paid');
+  assert.throws(() => planAllocation(payment,[bill],'manual',[{line:'line',amount:7501}]));
+  bill.paid = bill.lines[0].paid = 7500;
+  assert.throws(() => planAllocation(payment,[bill],'fifo'));
+  assert.equal(billChanges(bill,rows,true,'reverse').$set.paid,0);
+});
 
 function example(paid) {
   const sums = { subtotal: 10000, tax: 1000, total: 11000 };
@@ -20,6 +101,17 @@ function example(paid) {
       allocations:[{bill:'bill',amount:paid},{bill:'other',amount:100}]}]:[],
   };
 }
+test('current invoice export rejects fractional charge rates instead of silently rounding them', () => {
+  const x = example(0);
+  const sums = { subtotal: 1666667, tax: 0, total: 1666667 };
+  Object.assign(x.draft, sums);
+  Object.assign(x.bill, sums);
+  Object.assign(x.draft.lines[0], {
+    quantity: 2000, rate: 10000 / 12, amount: sums.total, total: sums.total, tax: 0, basisPoints: 0,
+  });
+  assert.throws(() => previewSale(x), /اطلاعات ردیف/);
+});
+
 test('credit sale does not invent payments or consume a serial', () => {
   const x = example(0);
   const a = previewSale(x);

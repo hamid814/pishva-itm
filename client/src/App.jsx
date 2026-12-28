@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import Moadian from './components/pages/Moadian';
 import { Router, Route, Switch } from 'wouter';
 
@@ -42,6 +43,12 @@ function NotFound() {
   );
 }
 
+const ChargeReports = lazy(() => import('./components/pages/charge/ChargeReports'));
+const ChargeBilling = lazy(() => import('./components/pages/charge/ChargeBilling'));
+const ChargeTariffs = lazy(() => import('./components/pages/charge/ChargeTariffs'));
+const BillBatches = lazy(() => import('./components/pages/billing/BillBatches'));
+const BillBatchDetails = lazy(() => import('./components/pages/billing/BillBatchDetails'));
+
 export default function App() {
   return (
     <AuthInitializer>
@@ -55,6 +62,7 @@ export default function App() {
             <Route>
               <PrivateRoute>
                 <Layout>
+                  <Suspense fallback={<p role="status">در حال دریافت صفحه…</p>}>
                   <Switch>
                     <Route path="/" component={Dashboard} />
                     <Route path="/users/new" component={CreateUser} />
@@ -77,6 +85,11 @@ export default function App() {
                     <Route path="/my-receipts" component={Receipts} />
                     <Route path="/receipt-inbox"><Receipts inbox /></Route>
                     <Route path="/cheques" component={Cheques} />
+                    <Route path="/charge/billing" component={ChargeBilling} />
+                    <Route path="/charge/tariffs" component={ChargeTariffs} />
+                    <Route path="/charge/reports" component={ChargeReports} />
+                    <Route path="/bill-batches/:id" component={BillBatchDetails} />
+                    <Route path="/bill-batches" component={BillBatches} />
                     <Route path="/bills/new" component={NewBill} />
                     <Route path="/bills/smart" component={SmartBills} />
                     <Route path="/bills" component={Bills} />
@@ -91,6 +104,7 @@ export default function App() {
                       <NotFound />
                     </Route>
                   </Switch>
+                  </Suspense>
                 </Layout>
               </PrivateRoute>
             </Route>

@@ -1,14 +1,16 @@
 import mongoose from 'mongoose';
 import Contract, { contractFields, DeletedContract, parseArea, parseContractNumber } from '../models/Contract.js';
 import WaterSubscription from '../models/WaterSubscription.js';
-import Bill from '../models/Bill.js';
 import { hasPermission, permissions } from '../rbac.js';
 import User from '../models/User.js';
 import { canManage } from '../utils/userRoles.js';
 import { normalizeDigits } from '../utils/normalize.js';
+import { isId, tehranToday } from '../utils/subscriptionFields.js';
+import { isValidJalaliDate } from '../utils/date.js';
+import { hasContractBills } from '../utils/contracts.js';
 
-const editable = ['area', 'address', 'plateNumber', 'businessType', 'contractStartDate'];
-const fields = Object.fromEntries(['contractNumber', 'street', 'updatedAt', ...editable].map(key => [key, 1]));
+const editable = ['area', 'address', 'plateNumber', 'businessType', 'contractStartDate', 'contractEndDate'];
+const fields = Object.fromEntries(['contractNumber', 'street', 'updatedAt', 'waterReviewRequired', ...editable].map(key => [key, 1]));
 const ownerFields = { naturalOrLegal: 1, isActive: 1, name: 1, role: 1, roles: 1, phoneNumber: 1, nationalId: 1 };
 
 export async function checkContractNumber(req, res) {
@@ -105,9 +107,15 @@ export async function listContracts(req, res) {
   const [{ items, count }] = await Contract.aggregate(pipeline);
   const total = count[0]?.total ?? 0;
   const contracts = items.map(({ owner, embedded, ...contract }) => {
+    if (req.route?.path === '/charge/contracts') return {
+      _id: contract._id, contractNumber: contract.contractNumber, owner: owner.name,
+      area: contract.area, contractStartDate: contract.contractStartDate, contractEndDate: contract.contractEndDate,
+      embedded: !!embedded,
+    };
     const canEdit = canManage(req.actorRoles, owner, req.roleCatalog, 'update');
     return {
       ...contract, owner: { id: owner._id, name: owner.name }, canEdit,
+      canTransfer: !embedded && canEdit && hasPermission(req.actorRoles, permissions.transferContracts),
       canDelete: canEdit && hasPermission(req.actorRoles, permissions.deleteContracts),
       canAdd: !embedded && canEdit && canManage(req.actorRoles, owner, req.roleCatalog, 'create'),
     };
@@ -134,6 +142,7 @@ export async function deleteContract(req, res) {
   const conflict = message => res.status(409).json({ message });
   const stale = () => conflict('قرارداد تغییر کرده است. فهرست را به‌روز کنید.');
   if (updatedAt !== row.updatedAt?.toISOString()) return stale();
+  if (row.ownershipHistory?.length > 1) return conflict('قرارداد دارای سابقه انتقال قابل حذف نیست.');
   if (row.calculatedChargeDebt || row.calculatedWaterBillDebt || row.waterBranchSize ||
       row.latestWaterReading != null || row.latestWaterReadingAt || row.latestWaterCounterState ||
       row.temporaryExitPermit || row.hasExitPermit === false) {
@@ -142,7 +151,7 @@ export async function deleteContract(req, res) {
   if (await WaterSubscription.exists({ contracts: _id })) {
     return conflict('ابتدا وضعیت انشعاب آب متصل به قرارداد را بررسی کنید.');
   }
-  if (await Bill.exists({ $or: [{ 'lines.contracts': _id }, { 'lines.sourceId': _id }] })) {
+  if (await hasContractBills(_id)) {
     return conflict('قرارداد دارای سابقه قبض قابل حذف نیست.');
   }
   const archive = await DeletedContract.create({ contract: { ...row, user: owner._id },
@@ -163,6 +172,50 @@ export async function deleteContract(req, res) {
   res.json({ contractNumber, last: !remaining });
 }
 
+export async function ownershipHistory(req, res) {
+  const contractNumber = parseContractNumber(req.params.number);
+  const contract = contractNumber && await Contract.findOne({ contractNumber })
+    .select('ownershipHistory contractEndDate').populate('ownershipHistory.owner ownershipHistory.registeredBy', 'name').lean();
+  if (!contract) return res.status(404).json({ message: 'قرارداد پیدا نشد.' });
+  res.json(contract);
+}
+
+export async function transferContract(req, res) {
+  if (!hasPermission(req.actorRoles, permissions.transferContracts)) return res.sendStatus(403);
+  const contractNumber = parseContractNumber(req.params.number);
+  const { newOwnerId, transferDate, updatedAt } = req.body ?? {};
+  const date = typeof transferDate === 'string' && normalizeDigits(transferDate).trim();
+  if (!contractNumber || !isId(newOwnerId) || !date || !isValidJalaliDate(date) ||
+      date > tehranToday() || typeof updatedAt !== 'string') {
+    return res.status(400).json({ message: 'مالک، تاریخ انتقال یا زمان آخرین ویرایش معتبر نیست.' });
+  }
+  const contract = await Contract.findOne({ contractNumber });
+  if (!contract) return res.sendStatus(404);
+  const stale = () => res.status(409).json({ message: 'قرارداد تغییر کرده است. دوباره بررسی کنید.' });
+  if (updatedAt !== contract.updatedAt?.toISOString()) return stale();
+  const [previous, next] = await Promise.all([User.findById(contract.user), User.findById(newOwnerId)]);
+  if (!previous || next?.role !== 'contractor' ||
+      ![previous, next].every(user => canManage(req.actorRoles, user, req.roleCatalog, 'update'))) {
+    return res.status(403).json({ message: 'مالک یا مجوز مدیریت طرفین انتقال معتبر نیست.' });
+  }
+  if (!contract.ownershipHistory.length) {
+    return res.status(409).json({ message: 'ابتدا تاریخ شروع و مالکیت اولیه را بررسی کنید.' });
+  }
+  const water = !!await WaterSubscription.exists({ contracts: contract._id });
+  if (!contract.transferTo(next._id, date, req.user._id, water)) {
+    return res.status(400).json({ message: 'مالک باید متفاوت و تاریخ انتقال در بازه معتبر قرارداد و پس از شروع مالکیت باشد.' });
+  }
+  try {
+    await contract.save();
+  } catch (error) {
+    if (error.name === 'VersionError') return stale();
+    if (error.name === 'ValidationError') return res.status(400).json({ message: 'تاریخچه مالکیت معتبر نیست.' });
+    throw error;
+  }
+  return res.json({ contractNumber, updatedAt: contract.updatedAt,
+    ownershipHistory: contract.ownershipHistory, waterReviewRequired: !!contract.waterReviewRequired });
+}
+
 export async function updateContract(req, res) {
   const contractNumber = parseContractNumber(req.params.number);
   const changes = req.body ?? {};
@@ -172,7 +225,7 @@ export async function updateContract(req, res) {
   }
   if (Object.entries(changes).some(([field, value]) => field === 'area'
     ? parseArea(value) === null
-    : typeof value !== 'string')) {
+    : typeof value !== 'string' && !(field === 'contractEndDate' && value === null))) {
     return res.status(400).json({ message: 'مشخصات قرارداد معتبر نیست.' });
   }
   const stored = await Contract.findOne({ contractNumber });
@@ -183,8 +236,14 @@ export async function updateContract(req, res) {
   }
   const contract = stored ?? new Contract({
     user: owner._id, contractNumber, area: owner.get('area'),
+    contractStartDate: owner.get('contractStartDate'), contractEndDate: owner.get('contractEndDate'),
   });
+  contract.$locals.actor = req.user?._id;
   contract.set(changes);
+  if ('area' in changes && contract.isModified('area') &&
+      await hasContractBills(stored?._id ?? owner._id)) {
+    return res.status(409).json({ message: 'اصلاح مساحت پس از صدور قبض نیازمند بررسی است.' });
+  }
   try {
     if (stored) {
       await contract.save();

@@ -1,3 +1,4 @@
+import { lastDay, methodName, period } from './charge/charge';
 import { serviceLabels as services } from './billing/services';
 import BillPayments from './BillPayments';
 import { useState } from 'react';
@@ -34,6 +35,7 @@ function List({ canCancel }) {
   return <div dir="rtl" className="space-y-4 text-sm">
     <header className="flex flex-wrap items-center justify-between gap-3">
       <h1 className="flex items-center gap-2 text-xl font-bold"><ReceiptText />مدیریت قبوض</h1>
+      <Link href="/bill-batches" className="text-primary underline">عملیات صدور گروهی</Link>
       {smart && <Link href="/bills/smart" className="rounded-lg bg-primary px-4 py-2 text-primary-foreground">صدور هوشمند آب</Link>}
     </header>
     <form className="grid gap-2 rounded-xl border bg-card p-3 lg:grid-cols-[2fr_1fr_1fr_auto_auto]"
@@ -62,9 +64,10 @@ function List({ canCancel }) {
                 {['شماره قبض', 'طرف قرارداد و خدمات', 'صدور / سررسید', 'مبلغ', 'مانده', 'وضعیت', 'عملیات'].map(t => <th key={t}>{t}</th>)}
               </tr></thead>
               <tbody className="divide-y">{data.bills.map(b => <tr key={b._id}>
-                <td><bdi>{b.number}</bdi></td>
+                <td><bdi>{b.number || 'پیش‌نویس'}</bdi></td>
                 <td>{files && b.contractor ? <Link className="text-primary underline" href={`/users/${b.contractor._id}/file`}>{b.contractor.name}</Link> : b.contractor?.name}
-                  <p className="text-xs text-muted-foreground">{b.services.join('، ')}</p></td>
+                  <p className="text-xs text-muted-foreground">{b.services.join('، ')}</p>
+                  {b.chargePeriod && <bdi className="text-xs">{period(b.chargePeriod)}</bdi>}</td>
                 <td><bdi>{b.issuedOn}</bdi><br /><bdi>{b.dueOn}</bdi></td>
                 <td>{b.total < 0 ? 'بستانکار ' : ''}{fmt(Math.abs(b.total))}</td><td>{fmt(balance(b))}</td>
                 <td>{states[b.status]}{b.overdue && <p className="text-destructive">{states.overdue}</p>}</td>
@@ -128,6 +131,10 @@ function BillLines({ bill, printing }) {
             {line.description && <p className="whitespace-pre-line break-words">{line.description}</p>}
             <Fields items={[
               ...(water ? [['شروع دوره', water.start], ['پایان دوره', water.end], ['مدت دوره', fmt(water.days) + ' روز']] : []),
+              ...(line.charge ? [['شروع دوره', line.charge.start], ['پایان دوره', lastDay(line.charge.end)],
+                ['روزهای مشمول', fmt(line.charge.days)], ['روش', methodName[line.charge.calculationMethod]],
+                ['تعرفه', line.charge.tariffTitle], ['مساحت زمین', fmt(line.charge.area)],
+                ['تخفیف', fmt(line.discount ?? 0)], ['خالص', fmt(line.total)]] : []),
               ['مقدار', fmt(line.quantity) + ' ' + line.unit], ['نرخ واحد', fmt(line.rate)],
               ['مبلغ پایه', fmt(line.amount)], ['مالیات', fmt(line.tax)],
               ...(line.deduction + line.deductedTax > 0 ?
@@ -158,6 +165,7 @@ export function BillOverview({ bill: b, printing }) {
       {b.settlementNumber && <p>تسویه قبض علی‌الحساب <bdi>{b.settlementNumber}</bdi></p>}
       {b.description && <p className="whitespace-pre-line break-words border-t pt-3">{b.description}</p>}
     </section>
+    {b.status === 'draft' && b.batch && <Link href={'/bill-batches/' + b.batch} className="text-primary underline">ادامه و ویرایش پیش‌نویس در عملیات صدور</Link>}
     <BillLines bill={b} printing={printing} />
     <section className="space-y-3 print:break-inside-avoid">
       <h3 className="font-bold">خلاصه مالی <span className="text-xs font-normal text-muted-foreground">(ریال)</span></h3>
@@ -184,6 +192,7 @@ export function Cancellation({ bill: b }) {
 }
 
 export function PrintableBill({ bill, company }) {
+  if (bill.status === 'draft') return null;
   const rows = [
     [['nationalId', 'شناسه ملی'], ['registrationNumber', 'شماره ثبت'], ['economicCode', 'کد اقتصادی']],
     [['phone', 'تلفن'], ['postalCode', 'کد پستی']],
@@ -213,7 +222,7 @@ export function PrintableBill({ bill, company }) {
   </article>, document.body);
 }
 
-function Details({ id, close, canCancel, done, refresh }) {
+export function Details({ id, close, canCancel, done, refresh }) {
   const { data, error, reload } = useRequest(details, id);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -237,7 +246,7 @@ function Details({ id, close, canCancel, done, refresh }) {
       <DialogHeader className="border-b pb-3 pl-7">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <DialogTitle>جزئیات قبض <bdi>{b?.number}</bdi></DialogTitle>
-          {b && !error && <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => window.print()}>
+          {b && b.status !== 'draft' && !error && <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => window.print()}>
             <Printer />چاپ قبض
           </Button>}
         </div>

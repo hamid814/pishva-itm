@@ -32,7 +32,7 @@ test('role management validates grants, protects system roles and detects confli
   assert.equal((await request(body, undefined, [])).code, 403);
   assert.equal((await request(body, viewer._id)).code, 409);
   t.mock.method(Role, 'create', async data => data);
-  assert.deepEqual((await request(body)).value.role, body);
+  assert.deepEqual((await request(body)).value.role, { ...body, companyAccountsConfigured: true });
   Role.create.mock.mockImplementation(async () => { throw Object.assign(new Error(), { code: 11000 }); });
   assert.equal((await request(body)).code, 409);
   t.mock.method(Role, 'findOneAndUpdate', async (filter, update) => {
@@ -76,12 +76,17 @@ test('reject invalid, ambiguous, inactive and duplicate role selections', () => 
 });
 
 test('contractor-only permissions do not extend to mixed accounts', () => {
+  const manager = admin.map(role => ({
+    ...role, permissions: [...role.permissions, permissions.readCompanyAccounts],
+  }));
   const mixed = target('boardmember', 'contractor');
   assert.equal(mixed.role, 'contractor');
   for (const action of ['create', 'update']) {
-    assert(canManage(admin, target('contractor'), catalog, action));
-    assert(!canManage(admin, mixed, catalog, action));
-    assert(!canManage(admin, target('superuser'), catalog, action));
+    // The operator cannot delegate the contractor's company account permission without holding it.
+    assert(!canManage(admin, target('contractor'), catalog, action));
+    assert(canManage(manager, target('contractor'), catalog, action));
+    assert(!canManage(manager, mixed, catalog, action));
+    assert(!canManage(manager, target('superuser'), catalog, action));
     assert(canManage(assignedRoles({ role: 'superuser' }, catalog), mixed, catalog, action));
   }
 });

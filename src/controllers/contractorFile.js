@@ -22,7 +22,7 @@ export function myContractorFile(req, res) {
 }
 
 async function sendFile(res, id, { finance, water, personal, readings }) {
-  const fields = 'contractNumber area address plateNumber businessType contractStartDate';
+  const fields = 'contractNumber area address plateNumber businessType contractStartDate contractEndDate';
   const owner = isId(id) && await User.findById(id)
     .select('name phoneNumber nationalId role ' + fields).lean();
   if (!owner) return res.status(404).json({ message: 'کاربر پیدا نشد.' });
@@ -33,14 +33,15 @@ async function sendFile(res, id, { finance, water, personal, readings }) {
     return res.status(404).json({ message: 'پرونده‌ای برای این کاربر وجود ندارد.' });
   }
   const billFilter = { contractor: id };
-  if (personal) billFilter.status = { $in: ['issued', 'partial', 'paid', 'cancelled'] };
+  billFilter.status = { $in: ['issued', 'partial', 'paid', 'cancelled'] };
   const [subscriptions, bills, payments] = await Promise.all([
     water
-      ? WaterSubscription.find({ contracts: { $in: contracts.map(c => c._id) } })
+      ? WaterSubscription.find({ contracts: { $in: contracts.map(c => c._id),
+          ...(personal && { $not: { $elemMatch: { $nin: contracts.map(c => c._id) } } }) } })
         .select('contracts meterSerialNumber meterType latestMeterStatus latestReading readingOrder street')
         .populate('street', 'name').sort({ readingOrder: 1 }).lean() : null,
     finance ? Bill.find(billFilter)
-      .select('number issuedOn dueOn total paid status settledBy lines._id lines.serviceTitle lines.serviceCode lines.contracts lines.sourceId lines.total lines.paid lines.quantity lines.water.start lines.water.end lines.water.isEstimated')
+      .select('number issuedOn dueOn total paid status settledBy lines._id lines.serviceTitle lines.serviceCode lines.contracts lines.sourceId lines.discount lines.charge.start lines.charge.end lines.total lines.paid lines.quantity lines.water.start lines.water.end lines.water.isEstimated')
       .sort({ issuedOn: -1, _id: -1 }).lean() : null,
     finance ? Payment.find({ contractor: id })
       .select('bill amount receivedOn method tracking status allocations.bill allocations.line allocations.amount cheques.amount cheques.status')

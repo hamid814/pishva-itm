@@ -23,7 +23,7 @@ export default function ManualInvoice({ companyId, saved }) {
   const [busy, setBusy] = useState(false);
   if (error) return <p role="alert">{error} <Button onClick={reload}>تلاش مجدد</Button></p>;
   if (!data) return <p>در حال دریافت خدمات…</p>;
-  const catalog = data.services.filter(s=>s.isActive).map(s=>({
+  const catalog = data.services.filter(s=>s.isActive && !['charge-fixed','charge-variable'].includes(s.code)).map(s=>({
     ...s, product:data.products.find(p=>p.active && p.service===s._id),
   })).filter(s=>s.product);
   function invalidate() { setPreview(null); setNotice(''); }

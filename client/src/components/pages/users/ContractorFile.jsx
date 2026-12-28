@@ -140,12 +140,13 @@ function FileView({ data, personal, canSeeAccounts, directory }) {
   const chartKey = JSON.stringify([contract, branch, from, to]);
   const ref = ['قبض','قرارداد','کنتور / مسیر'];
   const tables = {
-    'قراردادها': [['شماره','شروع','فعالیت','مساحت (متر مربع)','پلاک','نشانی'],
-      r.contracts.map(c => [String(c.contractNumber),c.contractStartDate,c.businessType,c.area,c.plateNumber,c.address])],
+    'قراردادها': [['شماره','شروع','خاتمه','فعالیت','مساحت (متر مربع)','پلاک','نشانی'],
+      r.contracts.map(c => [String(c.contractNumber),c.contractStartDate,c.contractEndDate,c.businessType,c.area,c.plateNumber,c.address])],
     ...(subscriptions && { 'انشعابات': [['کنتور / مسیر','قرارداد','خیابان','نوع','وضعیت کنتور','آخرین عدد'],
       r.subscriptions.map(s => [r.meter(s),r.numbers(s.contracts),s.street?.name,types[s.meterType],statuses[s.latestMeterStatus],s.latestReading])] }),
     ...(bills && {
       'قبوض': [['شماره','صدور','سررسید','وضعیت قبض','مبلغ','پرداخت','مانده'],r.bills],
+      ...(bills.some(b => b.lines.some(l => l.charge)) && { 'شارژ شهرک': [['قبض','قرارداد','خدمت','شروع','پایان','تخفیف','خالص','پرداخت'],r.charges] }),
       'مصرف آب': [[...ref,'شروع','پایان','مبنای محاسبه','متر مکعب'],r.water],
       'پرداخت‌ها': [['دریافت','پیگیری','قبض اولیه','روش','وضعیت','کل پرداخت','تخصیص در انتخاب فعلی'],r.payments],
       'ریز بدهی': [[...ref,'خدمت','شروع','پایان','سررسید','وضعیت','مبلغ','پرداخت','مانده'],r.debtRows],
@@ -212,7 +213,7 @@ function FileView({ data, personal, canSeeAccounts, directory }) {
       {bills && <p className="text-sm">سررسید گذشته <b>{fmt(r.overdue)}</b> · سررسید امروز و آینده <b>{fmt(r.debt-r.overdue)}</b></p>}
       <nav className="flex flex-wrap gap-2 print:hidden">{['', ...Object.keys(tables)].map(key =>
         <Button key={key} variant={tab === key ? 'default' : 'outline'} onClick={() => show(key)}>{key || 'بررسی اجمالی'}</Button>)}</nav>
-      {tab ? <Table title={tab} table={tables[tab]} billLinks={['قبوض','مصرف آب','ریز بدهی'].includes(tab) && personal ? billLinks : null} reportHeader={<>
+      {tab ? <Table title={tab} table={tables[tab]} billLinks={['قبوض','مصرف آب','شارژ شهرک','ریز بدهی'].includes(tab) && personal ? billLinks : null} reportHeader={<>
         <p><strong>{owner.name}</strong> · تاریخ گزارش <bdi>{data.today}</bdi> · {fmt(tables[tab][1].length)} ردیف</p>
         <p>{contract && <>قرارداد {r.contracts[0]?.contractNumber} · </>}
           {branch && <>انشعاب {r.meter(r.subscriptions[0])} · </>}

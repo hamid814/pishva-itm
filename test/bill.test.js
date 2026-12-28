@@ -77,9 +77,13 @@ test('independent and combined bills preserve water totals and isolate payments'
     } finally { await mongoose.disconnect(); }
   });
   await Bill.init();
+  const legacyService = await Service.create({ code: 'charge', title: 'قدیمی', unit: 'مترمربع', sourceType: 'Contract' });
   await seedServices();
   await seedServices();
-  assert.equal(await Service.countDocuments(), 6);
+  assert.equal(await Service.countDocuments(), 8);
+  assert.equal((await Service.findById(legacyService._id)).isActive, false);
+  assert.equal(await Service.countDocuments({ code: { $in: ['charge-fixed', 'charge-variable'] },
+    isActive: true, sourceType: 'Contract' }), 2);
   const contractor = new mongoose.Types.ObjectId();
   const issuedBy = new mongoose.Types.ObjectId();
   const street = await Street.create({ name: 'نمونه', readingOrder: 1 });
@@ -93,22 +97,23 @@ test('independent and combined bills preserve water totals and isolate payments'
   await WaterTariff.create({ title: 'نمونه', effectiveFrom: '1403-01-01', waterRate: 285000,
     monthlyFixedFee: 2500000, vatRate: 10, createdBy: issuedBy });
   const water = await Bill.waterLines(branch._id, visits[0]._id, visits[1]._id);
-  const charge = { service: (await Service.findOne({ code: 'charge' }))._id,
+  const charge = { service: (await Service.create({ code: 'other', title: 'خدمت آزمایشی',
+    unit: 'مترمربع', sourceType: 'Contract' }))._id,
     sourceId: contracts[0]._id, quantity: 100, rate: 10000, amount: 1000000 };
   const header = { issuedBy, contractor, issuedOn: '1404-01-01', dueOn: '1404-01-10', previousBalance: 9999 };
-  const draft = await Bill.create({ ...header, lines: water });
-  assert.equal(draft.number, '1404-00001');
+  const draft = await Bill.create({ contractor, createdBy: issuedBy, lines: water });
+  assert.equal(draft.number, undefined);
   assert.equal(draft.lines.length, 2);
   assert.equal(draft.lines[1].contracts.length, 2);
   assert.equal(draft.total, 34100000);
-  await assert.rejects(Bill.create({ ...header, lines: [...water, ...water] }), /تعرفه/);
-  await assert.rejects(Bill.create({ ...header, lines: [{ ...water[0], amount: 1 }, water[1]] }), /تعرفه/);
+  await assert.rejects(Bill.create({ ...header, status: 'issued', lines: [...water, ...water] }), /تعرفه/);
+  await assert.rejects(Bill.create({ ...header, status: 'issued', lines: [{ ...water[0], amount: 1 }, water[1]] }), /تعرفه/);
   assert.equal(await Bill.waterDebt(contractor), 0);
-  await assert.rejects(Bill.create({ ...header, contractor: issuedBy, lines: [charge] }));
+  await assert.rejects(Bill.create({ ...header, status: 'issued', contractor: issuedBy, lines: [charge] }));
   await assert.rejects(Bill.create({ ...header, lines: [] }));
-  await assert.rejects(Bill.create({ ...header, lines: [charge], dueOn: '1403-01-01' }));
+  await assert.rejects(Bill.create({ ...header, status: 'issued', lines: [charge], dueOn: '1403-01-01' }));
   const bill = await Bill.create({ ...header, lines: [...water, charge], status: 'issued' });
-  assert.equal(bill.number, '1404-00002');
+  assert.equal(bill.number, '1404-00001');
   assert.equal(bill.total, 35100000);
   assert.equal(bill.isOverdue('1404-01-10'), false);
   assert.equal(bill.isOverdue('1404-01-11'), true);
@@ -126,7 +131,7 @@ test('independent and combined bills preserve water totals and isolate payments'
   saved.lines[0].amount++;
   await assert.rejects(saved.save());
   const separate = await Bill.create({ ...header, status: 'issued', lines: [charge] });
-  assert.equal(separate.number, '1404-00003');
+  assert.equal(separate.number, '1404-00002');
   separate.status = 'cancelled';
   await assert.rejects(separate.save());
   separate.cancellation = { reason: 'اشتباه', at: new Date(), by: issuedBy };

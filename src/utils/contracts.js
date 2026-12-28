@@ -1,6 +1,11 @@
+import Bill from '../models/Bill.js';
 import User from '../models/User.js';
 import Contract, { contractFields } from '../models/Contract.js';
 import WaterSubscription from '../models/WaterSubscription.js';
+
+export function hasContractBills(id) {
+  return Bill.exists({ $or: [{ 'lines.contracts': id }, { 'lines.sourceId': id }] });
+}
 
 // Temporary adapter for embedded records until the data migration.
 const legacySchema = User.schema.clone();
@@ -24,6 +29,7 @@ export function withContracts(user, contracts) {
   const result = { ...user, contracts: contracts.map(c => {
     const item = { ...c };
     delete item.isPrimary;
+    delete item.ownershipHistory;
     return item;
   }) };
   delete result.hasOneContract;
@@ -40,7 +46,7 @@ export async function assertAvailable(number) {
   }
 }
 
-export async function createAccount(data, input) {
+export async function createAccount(data, input, actor) {
   const user = new User(data);
   if (user.role !== 'contractor') return { user: await user.save(), contracts: [] };
   const rows = Array.isArray(input) ? input : [input];
@@ -48,13 +54,16 @@ export async function createAccount(data, input) {
   const contracts = rows.map(row => new Contract({
     ...contractData(row ?? {}), user: user._id,
   }));
-  await saveInitialContracts(user, contracts, rows);
+  await saveInitialContracts(user, contracts, rows, actor);
   return { user, contracts: contracts.map(c => c.toObject()) };
 }
 
-export async function saveInitialContracts(user, contracts, rows = []) {
+export async function saveInitialContracts(user, contracts, rows = [], actor) {
   await user.validate();
-  for (const contract of contracts) await contract.validate();
+  for (const contract of contracts) {
+    contract.$locals.actor = actor;
+    await contract.validate();
+  }
   const numbers = contracts.map(contract => contract.contractNumber);
   if (new Set(numbers).size !== numbers.length) {
     throw user.invalidate('role', 'شماره قراردادها نباید تکراری باشند.');
@@ -92,13 +101,14 @@ export async function saveInitialContracts(user, contracts, rows = []) {
   }
 }
 
-export async function addContract(user, data) {
+export async function addContract(user, data, actor) {
   if (!(await Contract.exists({ user: user._id }))) {
     const error = new Error('ابتدا قرارداد قبلی این حساب باید به ساختار جدید منتقل شود.');
     error.code = 'LEGACY_CONTRACT';
     throw error;
   }
   const contract = new Contract({ ...contractData(data), user: user._id });
+  contract.$locals.actor = actor;
   await contract.validate();
   await assertAvailable(contract.contractNumber);
   if (!data.water) return contract.save();

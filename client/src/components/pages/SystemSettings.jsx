@@ -87,14 +87,31 @@ function Editor() {
         {smart && <Link className="mr-4 underline" href="/bills/smart">صدور هوشمند آب</Link>}
       </fieldset>
     </form>)}
+    <form onSubmit={e => save(e, '/system-settings/charge')}>
+      <fieldset disabled={busy} className="space-y-4 rounded-xl border bg-card p-4">
+        <h2 className="font-bold">تنظیمات شارژ شهرک</h2>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label>روش پیش‌فرض<select className="mt-2 h-9 w-full rounded-lg border bg-background px-2"
+            name="calculationMethod" defaultValue={data.chargeBilling.calculationMethod}>
+            <option value="monthly">ماه‌شمار</option><option value="daily">روزشمار</option>
+          </select></label>
+          <label>مضرب گرد کردن هر ردیف (ریال)<select className="mt-2 h-9 w-full rounded-lg border bg-background px-2"
+            name="roundingUnit" defaultValue={data.chargeBilling.roundingUnit}>
+            {Array.from({ length: 16 }, (_, n) => <option key={n} value={10 ** n}>{(10 ** n).toLocaleString('fa-IR')}</option>)}
+          </select></label>
+        </div>
+        <p>مهلت پرداخت از تنظیم عمومی قبوض خوانده می‌شود. تغییر این مقادیر بر قبوض قطعی اثر ندارد.</p>
+        <Button type="submit">ذخیره تنظیمات شارژ</Button>
+      </fieldset>
+    </form>
     <details className="rounded-xl border p-4">
       <summary className="cursor-pointer">تاریخچه تغییرات (۲۰ مورد آخر)</summary>
       {!data.history.length && <p>هنوز تغییری ثبت نشده است.</p>}
       {data.history.map((item, i) => <article key={i} className="mt-3 border-t pt-3 leading-7">
         <strong>{item.by?.name ?? 'کاربر حذف‌شده'} · {new Date(item.at).toLocaleString('fa-IR', { timeZone: 'Asia/Tehran' })}</strong>
-        <p>{Object.entries(item.company ?? item.rules ?? item.preferences).filter(([, value]) => value !== '').map(([key, value]) =>
-          (companyFields[key] ?? rules[key] ?? fields[key] ?? 'تأیید مدیر') + ' ‌' +
-          (typeof value === 'boolean' ? (value ? 'فعال' : 'غیرفعال') : value?.toLocaleString('fa-IR') ?? 'تعیین نشده')
+        <p>{Object.entries(item.company ?? item.rules ?? item.chargeBilling ?? item.preferences).filter(([, value]) => value !== '').map(([key, value]) =>
+          ({ calculationMethod: 'روش شارژ', roundingUnit: 'مضرب گرد کردن شارژ' }[key] ?? companyFields[key] ?? rules[key] ?? fields[key] ?? 'تأیید مدیر') + ' ‌' +
+          (key === 'calculationMethod' ? (value === 'daily' ? 'روزشمار' : 'ماه‌شمار') : typeof value === 'boolean' ? (value ? 'فعال' : 'غیرفعال') : value?.toLocaleString('fa-IR') ?? 'تعیین نشده')
         ).join(' · ')}</p>
       </article>)}
     </details>

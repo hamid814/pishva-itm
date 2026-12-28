@@ -1,6 +1,12 @@
 import mongoose from 'mongoose';
 
 const threshold = () => ({ type: Number, min: 0, required: true, validate: Number.isSafeInteger });
+export const chargeDefaults = { calculationMethod: 'monthly', roundingUnit: 1 };
+export const roundingUnits = Array.from({ length: 16 }, (_, n) => 10 ** n);
+const chargeBilling = new mongoose.Schema({
+  calculationMethod: { type: String, enum: ['monthly', 'daily'], required: true },
+  roundingUnit: { type: Number, enum: roundingUnits, required: true },
+}, { _id: false });
 const rules = new mongoose.Schema({ minDays: threshold(), minAmount: threshold() }, { _id: false });
 export const defaults = { alertPercent: 50, minReadings: 2, dueDays: null, managerApproval: false, chequeDays: 3 };
 const preferences = new mongoose.Schema({
@@ -26,6 +32,11 @@ const schema = new mongoose.Schema({
   preferences,
   preferenceHistory: [{
     _id: false, preferences, at: { type: Date, required: true },
+    by: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+  }],
+  chargeBilling: { type: chargeBilling, default: () => ({ ...chargeDefaults }) },
+  chargeBillingHistory: [{
+    _id: false, chargeBilling, at: { type: Date, required: true },
     by: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
   }],
   waterBilling: rules,

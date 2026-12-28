@@ -28,6 +28,7 @@ export async function myBillDetails(req, res) {
     _id: req.params.id, contractor: req.user._id, status: { $in: visibleBills },
   }).select('number contractor issuedOn dueOn issuance status settlementNumber subtotal tax total paid previousBalance cancellation.at ' +
     'lines._id lines.serviceTitle lines.contracts lines.quantity lines.unit lines.rate lines.amount lines.tax lines.deduction ' +
+    'lines.discount lines.charge.start lines.charge.end lines.charge.days lines.charge.calculationMethod lines.charge.tariffTitle lines.charge.area ' +
     'lines.deductedTax lines.total lines.paid lines.water.start lines.water.end lines.water.days lines.water.isEstimated')
     .populate('contractor', 'name').populate('lines.contracts', 'contractNumber').lean();
   if (!bill) return res.status(404).json({ message: 'قبض پیدا نشد.' });

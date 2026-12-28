@@ -156,7 +156,7 @@ UserSchema.pre('save', async function () {
     ? this.role === 'contractor'
     : !!(await Role.exists({ _id: { $in: this.roles }, code: 'contractor' }));
   const ownsContract = !!this.get('contractNumber') ||
-    (!this.isNew || contractor) && !!(await Contract.exists({ user: this._id }));
+    (!this.isNew || contractor) && !!(await Contract.exists({ $or: [{ user: this._id }, { 'ownershipHistory.owner': this._id }] }));
   if (contractor !== (this.role === 'contractor') || contractor !== ownsContract) {
     throw this.invalidate('roles', 'نقش طرف قرارداد و مالکیت قرارداد باید هم‌زمان برقرار باشند.');
   }

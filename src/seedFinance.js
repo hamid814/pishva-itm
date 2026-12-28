@@ -40,8 +40,10 @@ async function setup() {
   await user('contractor', 1, 'طرف قرارداد نمونه مالی');
   await user('accountant', 2, 'حسابدار نمونه مالی');
   const contract = await Contract.findOne({ contractNumber: 980001, user: contractor });
-  const service = await Service.findOne({ code: 'charge', isActive: true });
-  if (!contract || !service) throw new Error('Demo contract or active charge service missing');
+  const service = await Service.findOneAndUpdate({ code: 'finance-demo' }, {
+    $setOnInsert: { title: 'خدمت نمونه مالی', unit: 'مترمربع', sourceType: 'Contract', isActive: true },
+  }, { upsert: true, returnDocument: 'after', timestamps: false });
+  if (!contract || !service.isActive) throw new Error('Demo contract or active demo service missing');
   const account = await BankAccount.findById(id('bank')) ?? await BankAccount.create({
     _id: id('bank'), title: 'دریافت نمونه مالی', bank: 'بانک آزمایشی', accountNumber: '0000980001',
     createdBy: staff, updatedBy: staff,
@@ -55,7 +57,7 @@ async function invoice(key, context) {
   return await Bill.findById(_id) ?? Bill.create({ _id, number: 'DEMO-' + key.toUpperCase(),
     contractor, issuedBy: staff, status: 'issued', issuedOn: date(-15), dueOn: date(10),
     lines: [{ service: context.service._id, sourceId: context.contract._id, quantity: 500,
-      rate: 100000, amount: 50000000, description: 'شارژ آزمایشی برای بررسی پرداخت' }] });
+      rate: 100000, amount: 50000000, description: 'خدمت آزمایشی برای بررسی پرداخت' }] });
 }
 
 async function photo(tracking, amount) {

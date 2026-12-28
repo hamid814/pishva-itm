@@ -11,10 +11,12 @@ const modules = {
   companyAccounts: 'حساب‌های شرکت',
   users: 'کاربران', contractors: 'طرف‌های قرارداد', 'water.subscriptions': 'اشتراک آب',
   'water.readings': 'قرائت', 'water.anomalies': 'مغایرت‌ها',
+  'charge.billing': 'صدور شارژ',
+  'charge.tariffs': 'تعرفه شارژ',
   'water.tariffs': 'تعرفه آب', 'water.settings': 'تنظیمات آب', bills: 'قبوض',
 };
 const columns = { read: 'مشاهده', create: 'ایجاد', update: 'ویرایش' };
-const manageColumn = { 'water.tariffs': 'create', 'water.settings': 'update' };
+const manageColumn = { 'charge.tariffs': 'create', 'water.tariffs': 'create', 'water.settings': 'update' };
 const extra = {
   products: 'مدیریت خدمات مالیاتی', batch: 'کارتابل و آزمون گروهی',
   delete: 'حذف انشعاب',
@@ -97,7 +99,7 @@ export default function Roles() {
         disabled={key === 'water.subscriptions.delete' || (!key.startsWith('tax.') && !user.permissions.includes(key))} checked={checked}
         onChange={() => change({ permissions: checked
           ? draft.permissions.filter(p => p !== key) : [...draft.permissions, key] })} />
-      {key === 'contracts.delete' ? 'حذف قرارداد' : label}
+      {key === 'contracts.delete' ? 'حذف قرارداد' : key === 'contracts.transfer' ? 'انتقال مالکیت قرارداد' : label}
     </label>;
   }
 

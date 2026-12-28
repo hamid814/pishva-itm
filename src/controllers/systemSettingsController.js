@@ -1,5 +1,5 @@
 import moment from 'moment-jalaali';
-import SystemSettings, { defaults, companyLimits } from '../models/SystemSettings.js';
+import SystemSettings, { defaults, companyLimits, chargeDefaults, roundingUnits } from '../models/SystemSettings.js';
 import { normalizeDigits } from '../utils/normalize.js';
 import { parseDate, tehranToday } from '../utils/subscriptionFields.js';
 import { formatJalaliDate } from '../utils/date.js';
@@ -19,12 +19,29 @@ export async function defaultDueOn() {
 export async function getSettings(req, res) {
   const doc = await SystemSettings.findById('system')
     .slice('preferenceHistory', -20).slice('waterBillingHistory', -20)
-    .slice('companyHistory', -20)
-    .populate('preferenceHistory.by waterBillingHistory.by companyHistory.by', 'name').lean();
-  const history = [...(doc?.preferenceHistory ?? []), ...(doc?.waterBillingHistory ?? []), ...(doc?.companyHistory ?? [])]
+    .slice('companyHistory', -20).slice('chargeBillingHistory', -20)
+    .populate('preferenceHistory.by waterBillingHistory.by companyHistory.by chargeBillingHistory.by', 'name').lean();
+  const history = [...(doc?.preferenceHistory ?? []), ...(doc?.waterBillingHistory ?? []), ...(doc?.companyHistory ?? []),
+    ...(doc?.chargeBillingHistory ?? [])]
     .sort((a, b) => b.at - a.at).slice(0, 20);
   res.json({ company: doc?.company ?? {}, preferences: { ...defaults, ...doc?.preferences },
+    chargeBilling: { ...chargeDefaults, ...doc?.chargeBilling },
     rules: doc?.waterBilling ?? { minDays: 0, minAmount: 0 }, history });
+}
+
+export async function saveChargeSettings(req, res) {
+  const { calculationMethod, roundingUnit } = req.body ?? {};
+  const raw = ['string', 'number'].includes(typeof roundingUnit) && normalizeDigits(roundingUnit).trim();
+  if (!['monthly', 'daily'].includes(calculationMethod) || !/^10*$/.test(raw) ||
+      !roundingUnits.includes(Number(raw))) {
+    return res.status(400).json({ message: 'روش محاسبه یا مضرب گرد کردن شارژ معتبر نیست.' });
+  }
+  const chargeBilling = { calculationMethod, roundingUnit: Number(raw) };
+  await SystemSettings.updateOne({ _id: 'system' }, {
+    $set: { chargeBilling },
+    $push: { chargeBillingHistory: { chargeBilling, by: req.user._id, at: new Date() } },
+  }, { upsert: true, runValidators: true });
+  res.json(chargeBilling);
 }
 
 export async function saveCompany(req, res) {

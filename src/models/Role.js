@@ -30,7 +30,7 @@ roleSchema.statics.catalog = async function () {
   for (const role of roles) {
     // Existing protected superusers cannot edit their own role to add new grants.
     if (role.code === 'superuser') {
-      for (const grant of Object.values(permissions).filter(p => p.startsWith('tax.'))) {
+      for (const grant of Object.values(permissions).filter(p => p.startsWith('tax.') || p.startsWith('charge.') || p === permissions.transferContracts)) {
         if (!role.permissions.includes(grant)) role.permissions.push(grant);
       }
     }

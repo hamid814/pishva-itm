@@ -1,8 +1,11 @@
+import { financial, coverage } from '../controllers/chargeReports.js';
+import { chargeOptions, preview, createBatch, listBatches, batchDetails, validateBatch, issueBatch, deleteBatch }
+  from '../controllers/billBatchController.js';
 import { taxWorkspace } from '../controllers/taxWorkspace.js';
 import taxDocuments from './taxDocuments.js';
 import { keyTools } from '../services/moadian/keyTools.js';
 import { taxProfile } from '../controllers/taxProfileController.js';
-import { getSettings, saveSettings, saveCompany, superuserOnly } from '../controllers/systemSettingsController.js';
+import { getSettings, saveSettings, saveChargeSettings, saveCompany, superuserOnly } from '../controllers/systemSettingsController.js';
 import { listAccounts, listCompanyAccounts, saveAccount } from '../controllers/bankAccountController.js';
 import { paymentAccess, paymentOptions, createPayment, reviewPayment, listPayments } from '../controllers/paymentController.js';
 import { allocatePayment } from '../controllers/allocationController.js';
@@ -23,12 +26,13 @@ import { permissions as p } from '../rbac.js';
 import { createReading, listReadings, getReadingPhoto, reviseReading } from '../controllers/waterReadingController.js';
 import { readingPhoto } from '../middlewares/readingPhoto.js';
 import { listAnomalies, reviewAnomaly } from '../controllers/waterAnomalyController.js';
+import { listChargeTariffs, changeChargeTariff } from '../controllers/chargeTariffController.js';
 import { listTariffs, createTariff, previewTariff } from '../controllers/waterTariffController.js';
 import { billingOptions, previewBill, issueBill } from '../controllers/waterBillController.js';
-import { listBills, billDetails, cancelBill } from '../controllers/billController.js';
+import { listBills, billDetails, cancelBill, changeDraft } from '../controllers/billController.js';
 import { getRules, saveRules, previewSmart, issueSmart } from '../controllers/smartBillController.js';
 import { listStreets, saveStreet, streetAccess } from '../controllers/streetController.js';
-import { checkContractNumber, listContracts, updateContract, deleteContract } from '../controllers/contractController.js';
+import { ownershipHistory, checkContractNumber, listContracts, updateContract, transferContract, deleteContract } from '../controllers/contractController.js';
 import {
   addEvents, addConnection, getSubscription, listSubscriptions, saveSubscription, deleteSubscription,
   getReadingOrder, saveReadingOrder,
@@ -61,6 +65,7 @@ router.route('/system-settings/tax')
   .get(taxProfile).put(taxProfile).post(taxProfile);
 router.get('/system-settings', protect, requirePasswordChanged, superuserOnly, getSettings);
 router.put('/system-settings', protect, requirePasswordChanged, superuserOnly, saveSettings);
+router.put('/system-settings/charge', protect, requirePasswordChanged, superuserOnly, saveChargeSettings);
 router.put('/system-settings/company', protect, requirePasswordChanged, superuserOnly, saveCompany);
 router.get('/bills', protect, requirePasswordChanged, authorize(p.readBills), listBills);
 router.get('/water/smart-bills/rules', protect, requirePasswordChanged, authorize(p.autoCreateBills), getRules);
@@ -83,6 +88,23 @@ router.get('/bills/:id/payments', ...paymentGuards, paymentOptions);
 router.post('/bills/:id/payments', ...paymentGuards, createPayment);
 router.post('/bills/:id/payments/:paymentId/allocate', ...paymentGuards, allocatePayment);
 router.post('/bills/:id/payments/:paymentId', ...paymentGuards, reviewPayment);
+const chargeGuards = [protect, requirePasswordChanged, authorize(p.readBills),
+  authorize(p.createBills), authorize(p.createChargeBills)];
+router.get('/charge/reports/financial', protect, requirePasswordChanged, authorize(p.readBills), financial);
+router.get('/charge/reports/coverage', protect, requirePasswordChanged, authorize(p.readBills), coverage);
+router.get('/charge/options', ...chargeGuards, chargeOptions);
+router.get('/charge/contracts', ...chargeGuards, listContracts);
+router.post('/charge/preview', ...chargeGuards, preview);
+router.post('/charge/batches', ...chargeGuards, createBatch);
+router.get('/bill-batches', protect, requirePasswordChanged, authorize(p.readBills), listBatches);
+router.get('/bill-batches/:id', protect, requirePasswordChanged, authorize(p.readBills), batchDetails);
+router.post('/bill-batches/:id/validate', ...chargeGuards, validateBatch);
+router.post('/bill-batches/:id/issue', ...chargeGuards, issueBatch);
+router.post('/bills/:id/issue', ...chargeGuards, issueBatch);
+router.delete('/bill-batches/:id', ...chargeGuards, deleteBatch);
+router.route('/bills/:id/draft')
+  .all(protect, requirePasswordChanged, authorize(p.readBills), authorize(p.createBills))
+  .patch(changeDraft).delete(changeDraft);
 router.get('/bills/:id', protect, requirePasswordChanged, authorize(p.readBills), billDetails);
 router.post('/bills/:id/cancel', protect, requirePasswordChanged, authorize(p.cancelBills), cancelBill);
 const subscriptions = express.Router();
@@ -103,6 +125,11 @@ subscriptions.post('/:id/connection-history', authorize(p.updateWaterConnection)
 subscriptions.put('/:id', authorize(p.updateSubscriptions), saveSubscription);
 subscriptions.delete('/:id', authorize(p.deleteSubscriptions), deleteSubscription);
 router.use('/water/subscriptions', protect, requirePasswordChanged, subscriptions);
+router.get('/charge/tariffs', protect, requirePasswordChanged, authorize(p.readChargeTariffs), listChargeTariffs);
+const manageTariffs = [protect, requirePasswordChanged, authorize(p.manageChargeTariffs), changeChargeTariff];
+router.post('/charge/tariffs', ...manageTariffs);
+router.patch('/charge/tariffs/:id', ...manageTariffs);
+router.delete('/charge/tariffs/:id', ...manageTariffs);
 router.get('/water/tariffs', protect, requirePasswordChanged, authorize(p.readWaterTariffs), listTariffs);
 router.post('/water/tariffs', protect, requirePasswordChanged, authorize(p.manageWaterTariffs), createTariff);
 router.post('/water/tariffs/preview', protect, requirePasswordChanged, authorize(p.readWaterTariffs), previewTariff);
@@ -117,6 +144,8 @@ router.get('/streets', listStreets);
 router.post('/streets', saveStreet);
 router.put('/streets/:id', saveStreet);
 router.get('/contracts', protect, requirePasswordChanged, authorize(p.readUsers), listContracts);
+router.get('/contracts/:number/ownership', protect, requirePasswordChanged, authorize(p.readUsers), ownershipHistory);
+router.post('/contracts/:number/transfer', protect, requirePasswordChanged, authorize(p.transferContracts), transferContract);
 router.delete('/contracts/:number', protect, requirePasswordChanged, authorize(p.deleteContracts), deleteContract);
 router.get('/contracts/:number/availability', protect, requirePasswordChanged,
   authorize(p.createUsers, p.createContractors), checkContractNumber);
